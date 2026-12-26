@@ -131,6 +131,11 @@ docker compose down
 
 The camera-ready 6-page IEEE LaTeX manuscript is located at [`paper/main.tex`](paper/main.tex). Upload `paper/main.tex` together with the figures in `results/figures/` to Overleaf (or compile locally with `pdflatex`) using `\documentclass[conference]{IEEEtran}`.
 
+## Authors & Contributors
+
+- **Tran Duy Khai** — School of Data & AI, Duy Tan University (`tranduykhai@dtu.edu.vn`)
+- **Vo Duc Luat** — School of Data & AI, Duy Tan University (`voducluat@dtu.edu.vn`, `luatducvo0106@gmail.com`)
+
 ## Citation
 
 If you use this codebase or benchmark in your research, please cite:
