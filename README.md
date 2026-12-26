@@ -18,7 +18,7 @@ This repository introduces **`SGP` (Statistical-Gene Pool)**, a replay-free mode
 ### Key Features
 
 - **Replay-Free $O(1)$ Statistical Genes (`cep_pool.py`):** Fingerprints each concept using Welford's $O(1)$ recursive mean/variance for both global marginal feature statistics $P(X)$ and local class-conditional statistics $P(X \mid Y)$ with class priors $P(Y)$, compared via normalized 1D Gaussian Wasserstein-2 distance.
-- **Probe, Retrieval, Spawning, and LRU Eviction:** Upon drift detection, `SGP` archives the active `HoeffdingTreeClassifier`, runs an $80$-sample probe window with a shadow tree, retrieves the closest archived specialist if distance $\le \theta_g = 0.12$ (or spawns a new concept), and bounds memory via least-recently-used (LRU) eviction.
+- **Two-Stage Safety-Gated Retrieval & Asymmetric Reset:** Upon drift detection, `SGP` archives the active `HoeffdingTreeClassifier`, runs an $80$-sample probe window with a shadow tree, verifies the closest archived specialist via both gene distance ($\le \theta_g = 0.15$) and a probe-error safety gate ($\text{err}(h_{i^*}) \le 0.95 \cdot \text{err}(h_{\text{sh}})$), applies asymmetric DDM reset (shadow warm-start on spawn, clean reset on reuse), and bounds memory via LRU eviction.
 - **Reproducible Kafka--River Streaming Architecture (`producer.py`, `consumer.py`, `docker-compose.yml`):** Single-node KRaft Apache Kafka ensures deterministic event ordering across all detectors in parallel, with configurable FIFO label delay ($d \in \{0, 50, 200, 500\}$) and isolated compute-latency tracking ($\mu$s/sample).
 - **Principled $[0, 1]$ Evaluation Protocol (`metrics.py`):** Finite detection window ($D_{\max} = 1000$), explicit separation of repeated alarms from false alarms, True Detection Rate ($\text{TDR}$), False Alarm Rate ($\text{FAR}$), normalized Mean Time to Detect ($\text{MTD}_{\text{norm}}$), and composite score $M_1 = \text{TDR} \cdot (1 - \text{FAR}) \cdot (1 - \text{MTD}_{\text{norm}})$.
 - **Synthetic & Real-World Benchmarks (`run_benchmark.py`, `plot_results.py`):** Covers four synthetic streams (`Agrawal_Abr`, `SEA_Abr`, `SEA_Grad`, `Sine_Reocc`), component ablations (`Sine_Multi`, extended `SEA_Abr`), delayed-feedback sweeps, Friedman--Nemenyi statistical testing, and four real-world River streams (`Ins_Abr_Bal`, `Ins_Grad_Bal`, `Ins_Reocc_Bal`, `Elec2` — $202{,}296$ real samples).
@@ -118,14 +118,14 @@ docker compose down
 ## Key Experimental Findings
 
 ### Synthetic Streams (5 Seeds, Mean $\pm$ Std)
-- **`Sine_Reocc` (Recurring Drift):** `SGP` achieves the shortest detection delay ($\text{MTD}_{\text{norm}} = 0.019$), highest overall accuracy ($0.944$), and highest post-drift accuracy ($0.896$ vs.\ $0.870$ DDM, $0.850$ ADWIN, $0.820$ Page-Hinkley), while exposing a sensitivity trade-off ($\text{FAR} = 0.618$, $M_1 = 0.374$) caused by post-cooldown alarms during early tree growth.
-- **`Agrawal_Abr` (Non-Recurring Fallback):** `SGP` matches DDM identically across all accuracy and detection metrics ($M_1 = 0.468$, Acc $0.826$, Post-Drift Acc $0.639$, $\text{FAR} = 0.000$).
-- **Friedman--Nemenyi Test ($N = 20$ blocks, $k = 4$, $\alpha = 0.05$):** $\chi^2 = 29.5131$, $p = 0.000002$, $\text{CD} = 1.0488$. Average ranks (lower is better): `DDM` ($1.450$), `SGP` ($2.200$, statistically tied with DDM), `ADWIN` ($2.825$), `PageHinkley` ($3.525$).
-- **Ablation (`Sine_Multi`):** Removing the local class-conditional gene (`SGP_NoLocal`) drops post-drift accuracy from $0.766$ to $0.671$; disabling LRU eviction (`SGP_NoElim`) expands archived pool size from $1.00$ to $2.33$ models.
+- **`Sine_Reocc` (Recurring Drift):** `SGP` matches DDM's top $M_1$ ($0.844$), $\text{FAR}$ ($0.133$), and $\text{MTD}_{\text{norm}}$ ($0.026$) while achieving the highest overall accuracy ($0.946$) and highest post-drift accuracy ($0.882$ vs.\ $0.870$ DDM, $0.850$ ADWIN, $0.820$ Page-Hinkley).
+- **`Agrawal_Abr`, `SEA_Abr`, `SEA_Grad`:** `SGP` matches DDM's top $M_1$ on every stream ($0.468$, $0.595$, $0.525$) with $\text{FAR} = 0.000$ and achieves the highest overall accuracy ($0.826$, $0.940$, $0.941$).
+- **Friedman--Nemenyi Test ($N = 20$ blocks, $k = 4$, $\alpha = 0.05$):** $\chi^2 = 46.2737$, $p < 10^{-5}$, $\text{CD} = 1.0488$. Average ranks (lower is better): `SGP` ($1.600$, tied \#1 with `DDM` $1.600$), significantly outperforming both `ADWIN` ($3.075$) and `PageHinkley` ($3.725$).
+- **Ablation (`Sine_Multi`):** Disabling the probe-error safety gate (`SGP_NoGate`) drops post-drift accuracy by $8.7$ points ($0.810 \rightarrow 0.723$); disabling LRU eviction (`SGP_NoElim`) expands archived pool size from $2.00$ to $4.33$ models.
 
 ### Real-World Validation (`INSECTS` & `Elec2`, $202{,}296$ Samples)
-- **`Ins_Reocc_Bal`:** `SGP` attains the highest $M_1$ ($0.109$), nearly doubling DDM ($0.057$) and ADWIN ($0.053$) and tripling Page-Hinkley ($0.035$), with $\text{TDR} = 1.000$ and $4$ pool reuses.
-- **Alarm Stability:** Across all three `INSECTS` streams, `SGP` triggers the fewest false alarms ($29$ total vs.\ $51$ DDM, $75$ ADWIN, $114$ Page-Hinkley — a **$43.1\%$--$74.6\%$ reduction**). On `Elec2`, it cuts total alarms by **$59.4\%$** relative to DDM ($65$ vs.\ $160$) with $56$ pool reuses across $4$ archived models.
+- **Top $M_1$ on all three `INSECTS` streams:** `SGP` ranks \#1 in $M_1$ on `Ins_Reocc_Bal` ($0.093$ vs.\ $0.057$ DDM, $0.053$ ADWIN, $0.035$ Page-Hinkley), `Ins_Abr_Bal` ($0.234$ vs.\ $0.233$ DDM), and `Ins_Grad_Bal` ($0.099$ vs.\ $0.071$ DDM).
+- **Alarm Stability:** Across all three `INSECTS` streams, `SGP` triggers the fewest false alarms ($34$ total vs.\ $51$ DDM, $75$ ADWIN, $114$ Page-Hinkley — a **$33.3\%$--$70.2\%$ reduction**). On `Elec2`, it cuts total alarms by **$30.0\%$** relative to DDM ($112$ vs.\ $160$) with $22$ pool reuses and $0.838$ accuracy.
 
 ## Compiling the Paper
 

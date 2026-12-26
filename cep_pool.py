@@ -178,9 +178,11 @@ class CEPPoolClassifier:
         max_pool_size: int = 5,
         enable_elimination: bool = True,
         probe_size: int = 80,
-        gene_threshold: float = 0.12,
+        gene_threshold: float = 0.15,
+        safety_ratio: float = 0.95,
+        use_safety_gate: bool = True,
         min_archive_samples: int = 300,
-        cooldown_samples: int = 250,
+        cooldown_samples: int = 0,
         use_global_gene: bool = True,
         use_local_gene: bool = True,
     ) -> None:
@@ -190,6 +192,8 @@ class CEPPoolClassifier:
         self.enable_elimination = enable_elimination
         self.probe_size = probe_size
         self.gene_threshold = gene_threshold
+        self.safety_ratio = safety_ratio
+        self.use_safety_gate = use_safety_gate
         self.min_archive_samples = min_archive_samples
         self.cooldown_samples = cooldown_samples
         self.use_global_gene = use_global_gene
@@ -206,7 +210,7 @@ class CEPPoolClassifier:
         self.pool_reuses: int = 0
         self.evictions: int = 0
 
-        # Cooldown counter after switching/spawning a model to prevent alarm cascades
+        # Optional post-adaptation cooldown (0 by default with asymmetric warm-start reset)
         self._cooldown_remaining: int = 0
 
         # Probe-phase state after drift detection
@@ -216,6 +220,7 @@ class CEPPoolClassifier:
         self._probe_gene: StatisticalGene | None = None
         self._shadow_model: Any = None
         self._shadow_errors: int = 0
+        self._shadow_err_seq: list[int] = []
         self._pool_probe_errors: list[int] = []
         self._excluded_concept_id: int | None = None
 
@@ -246,14 +251,14 @@ class CEPPoolClassifier:
         self._probe_gene = StatisticalGene(self.use_global_gene, self.use_local_gene)
         self._shadow_model = self.model_factory()
         self._shadow_errors = 0
+        self._shadow_err_seq = []
         self._pool_probe_errors = [0] * len(self.pool)
         self.detector = self.detector_factory()
 
     def _finalize_probe(self, t: int) -> None:
         assert self._probe_gene is not None
 
-        # Gene-driven retrieval: select the archived concept with smallest gene distance
-        # within gene_threshold (excluding the concept that just drifted away).
+        # Stage 1: Gene-guided candidate selection (closest eligible archived concept)
         best_idx: int | None = None
         best_dist = float("inf")
 
@@ -265,6 +270,15 @@ class CEPPoolClassifier:
                 best_dist = gene_dist
                 best_idx = idx
 
+        # Stage 2: Probe-error safety gate prevents reusing stale concepts on high-D shifts
+        if best_idx is not None and self.use_safety_gate:
+            if self._pool_probe_errors[best_idx] > self.safety_ratio * self._shadow_errors:
+                best_idx = None
+
+        # Asymmetric detector reset:
+        # - On reuse: clean reset so DDM's built-in warm-start avoids p_min ~= 0 alarm cascades
+        # - On spawn: warm-start DDM with shadow probe errors so error statistics stay continuous
+        self.detector = self.detector_factory()
         if best_idx is not None:
             reused = self.pool.pop(best_idx)
             reused.last_used = t
@@ -281,14 +295,16 @@ class CEPPoolClassifier:
             self.active_gene = self._probe_gene
             self.active_concept_id = self.next_concept_id
             self.next_concept_id += 1
+            for pe in self._shadow_err_seq:
+                self.detector.update(pe)
 
         self._in_probe = False
         self._probe_buffer = []
         self._probe_gene = None
         self._shadow_model = None
+        self._shadow_err_seq = []
         self._pool_probe_errors = []
         self._cooldown_remaining = self.cooldown_samples
-        self.detector = self.detector_factory()
 
     def step(self, t: int, x: dict[str, Any], y: Any) -> tuple[Any, int, bool]:
         """Prequential predict -> evaluate -> learn step."""
@@ -304,8 +320,9 @@ class CEPPoolClassifier:
 
             error = 0 if best_pred == y else 1
 
-            if self._shadow_model.predict_one(x) != y:
-                self._shadow_errors += 1
+            sh_err = 0 if self._shadow_model.predict_one(x) == y else 1
+            self._shadow_errors += sh_err
+            self._shadow_err_seq.append(sh_err)
             for idx, entry in enumerate(self.pool):
                 if entry.model.predict_one(x) != y:
                     self._pool_probe_errors[idx] += 1

@@ -157,20 +157,31 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--gene-threshold",
         type=float,
-        default=0.12,
-        help="CEP_Pool statistical gene distance threshold (default: 0.12).",
+        default=0.15,
+        help="SGP statistical gene distance threshold (default: 0.15).",
+    )
+    parser.add_argument(
+        "--safety-ratio",
+        type=float,
+        default=0.95,
+        help="SGP probe-error safety gate ratio tau_safe (default: 0.95).",
+    )
+    parser.add_argument(
+        "--no-safety-gate",
+        action="store_true",
+        help="Ablation: disable probe-error safety gate in SGP.",
     )
     parser.add_argument(
         "--max-pool-size",
         type=int,
         default=5,
-        help="Maximum archived models in CEP_Pool (default: 5).",
+        help="Maximum archived models in SGP (default: 5).",
     )
     parser.add_argument(
         "--cooldown",
         type=int,
-        default=250,
-        help="Post-adaptation cooldown samples before re-arming detector (default: 250).",
+        default=0,
+        help="Optional post-adaptation cooldown samples (default: 0 with asymmetric warm-start reset).",
     )
     parser.add_argument(
         "--no-global-gene",
@@ -224,6 +235,8 @@ def main() -> None:
         enable_elimination=not args.no_elimination,
         probe_size=args.probe_size,
         gene_threshold=args.gene_threshold,
+        safety_ratio=args.safety_ratio,
+        use_safety_gate=not args.no_safety_gate,
         cooldown_samples=args.cooldown,
         use_global_gene=not args.no_global_gene,
         use_local_gene=not args.no_local_gene,

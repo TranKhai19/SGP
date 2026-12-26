@@ -173,8 +173,8 @@ def main() -> None:
         print("\n=== [2/4] ABLATION STUDY (CEP_Pool variants on Sine_Multi & SEA_Abr) ===")
         ablation_configs = [
             ("CEP_Full", ["--max-pool-size", "2"]),
+            ("CEP_NoGate", ["--max-pool-size", "2", "--no-safety-gate"]),
             ("CEP_NoLocal", ["--max-pool-size", "2", "--no-local-gene"]),
-            ("CEP_NoGlobal", ["--max-pool-size", "2", "--no-global-gene"]),
             ("CEP_NoElim", ["--max-pool-size", "2", "--no-elimination"]),
         ]
         ablation_scenarios = [
@@ -198,12 +198,12 @@ def main() -> None:
                         extra_consumer_args=extra,
                     )
 
-    # 3. Delayed Feedback Sweep
+    # 3. Delayed Feedback Sweep (all seeds for statistical rigor)
     if args.delay_sweep:
         print("\n=== [3/4] DELAYED FEEDBACK SWEEP (delay = 0, 50, 200, 500) ===")
         delay_ds = "Sine_Reocc" if "Sine_Reocc" in datasets else datasets[0]
         for delay in (0, 50, 200, 500):
-            for seed in seeds[:2]:
+            for seed in seeds:
                 run_single(
                     dataset=delay_ds,
                     seed=seed,

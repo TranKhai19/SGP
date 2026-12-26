@@ -52,6 +52,7 @@ DISPLAY_NAMES = {
     "PageHinkley": "PageHinkley",
     "CEP_Pool": "SGP",
     "CEP_Full": "SGP_Full",
+    "CEP_NoGate": "SGP_NoGate",
     "CEP_NoLocal": "SGP_NoLocal",
     "CEP_NoGlobal": "SGP_NoGlobal",
     "CEP_NoElim": "SGP_NoElim",
@@ -575,7 +576,11 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
     ab_path = results_dir / "ablation_summary.csv"
     if ab_path.exists():
         df_ab = pd.read_csv(ab_path)
-        variants = [v for v in ["CEP_Full", "CEP_NoLocal", "CEP_NoGlobal", "CEP_NoElim"] if v in df_ab["method"].unique()]
+        variants = [
+            v
+            for v in ["CEP_Full", "CEP_NoGate", "CEP_NoLocal", "CEP_NoGlobal", "CEP_NoElim"]
+            if v in df_ab["method"].unique()
+        ]
         ds_list = [d for d in ["Sine_Multi", "SEA_Abr"] if d in df_ab["dataset"].unique()]
         ds_colors = {"Sine_Multi": "#3B6998", "SEA_Abr": "#E08E45"}
 
