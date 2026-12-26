@@ -20,6 +20,7 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.patches as patches
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -45,12 +46,97 @@ NEMENYI_Q_005 = {
 }
 
 METHOD_ORDER = ["ADWIN", "DDM", "PageHinkley", "CEP_Pool"]
+DISPLAY_NAMES = {
+    "ADWIN": "ADWIN",
+    "DDM": "DDM",
+    "PageHinkley": "PageHinkley",
+    "CEP_Pool": "SGP",
+    "CEP_Full": "SGP_Full",
+    "CEP_NoLocal": "SGP_NoLocal",
+    "CEP_NoGlobal": "SGP_NoGlobal",
+    "CEP_NoElim": "SGP_NoElim",
+}
 PALETTE = {
     "ADWIN": "#4C72B0",
     "DDM": "#DD8452",
     "PageHinkley": "#55A868",
     "CEP_Pool": "#C44E52",
+    "SGP": "#C44E52",
 }
+
+
+def disp(name: str) -> str:
+    return DISPLAY_NAMES.get(name, name)
+
+
+def plot_pipeline_diagram(out_dir: Path) -> None:
+    """Draw the crisp 4-step closed-loop Kafka-River and SGP workflow diagram."""
+    fig, ax = plt.subplots(figsize=(7.6, 5.3))
+    ax.set_xlim(0, 10.6)
+    ax.set_ylim(0, 7.6)
+    ax.axis("off")
+
+    cx = 5.3
+    # Subtle dotted center ring connecting the 4 stages
+    ring = patches.Circle(
+        (cx, 3.85),
+        radius=2.35,
+        fill=False,
+        edgecolor="#BCC6D4",
+        linestyle=(0, (1.5, 3.0)),
+        linewidth=1.5,
+        zorder=1,
+    )
+    ax.add_patch(ring)
+
+    # Center label
+    ax.text(cx, 4.10, "Closed-Loop", ha="center", va="center", fontsize=11.0, fontweight="bold", color="#2B3A4A")
+    ax.text(cx, 3.52, "Prequential\nStream", ha="center", va="center", fontsize=9.8, style="italic", color="#4A5A6A")
+
+    def draw_box(x: float, y: float, w: float, h: float, title: str, subtitle: str, fc: str, ec: str, tc: str, sc: str) -> None:
+        box = patches.FancyBboxPatch(
+            (x, y),
+            w,
+            h,
+            boxstyle="round,pad=0.12,rounding_size=0.22",
+            facecolor=fc,
+            edgecolor=ec,
+            linewidth=1.8,
+            zorder=3,
+        )
+        ax.add_patch(box)
+        ax.text(x + w / 2, y + h * 0.68, title, ha="center", va="center", fontsize=10.8, fontweight="bold", color=tc, zorder=4)
+        ax.text(x + w / 2, y + h * 0.28, subtitle, ha="center", va="center", fontsize=9.6, color=sc, zorder=4)
+
+    # 1. Top: Kafka Ingestion
+    draw_box(2.75, 5.80, 5.10, 1.28, "1. Kafka Ingestion", r"Streams + label delay ($d$)", "#F0F4F8", "#1B365D", "#102030", "#2B3A4A")
+    # 2. Right: Predict & Detect
+    draw_box(6.75, 2.95, 3.55, 1.68, "2. Predict & Detect", "Hoeffding Tree\n" + r"DDM + $\mathcal{O}(1)$ Genes", "#F7F8FA", "#2B3A4A", "#102030", "#2B3A4A")
+    # 3. Bottom: SGP Adaptation
+    draw_box(2.60, 0.35, 5.40, 1.28, "3. SGP Adaptation", r"Probe $\rightarrow$ Reuse or Spawn + LRU", "#FDF2F3", "#9B1B30", "#7A0F22", "#5C1B24")
+    # 4. Left: Evaluate & Update
+    draw_box(0.30, 2.95, 3.55, 1.68, "4. Evaluate & Update", r"$M_1$, Post-Acc, $\mu$s" + "\nvs. Reset Baselines", "#F1F8F3", "#246A39", "#154724", "#1E522E")
+
+    # Curved arrows between boxes
+    arrow_kw = dict(arrowstyle="-|>,head_length=0.55,head_width=0.32", lw=1.9, zorder=2)
+    # 1 -> 2
+    ax.annotate("", xy=(8.85, 4.82), xytext=(8.02, 6.32), arrowprops=dict(connectionstyle="arc3,rad=-0.22", color="#1B365D", **arrow_kw))
+    ax.text(9.55, 5.80, r"$(x_t, y_{t-d})$", ha="center", va="center", fontsize=9.8, color="#1B365D")
+    # 2 -> 3
+    ax.annotate("", xy=(8.18, 1.35), xytext=(8.85, 2.75), arrowprops=dict(connectionstyle="arc3,rad=-0.22", color="#9B1B30", **arrow_kw))
+    ax.text(9.50, 1.95, "drift\nalarm", ha="center", va="center", fontsize=9.8, style="italic", color="#7A0F22")
+    # 3 -> 4
+    ax.annotate("", xy=(1.75, 2.75), xytext=(2.42, 1.35), arrowprops=dict(connectionstyle="arc3,rad=-0.22", color="#246A39", **arrow_kw))
+    ax.text(1.08, 1.95, "active\nmodel", ha="center", va="center", fontsize=9.8, style="italic", color="#154724")
+    # 4 -> 1
+    ax.annotate("", xy=(2.58, 6.32), xytext=(1.75, 4.82), arrowprops=dict(connectionstyle="arc3,rad=-0.22", color="#1B365D", **arrow_kw))
+    ax.text(1.08, 5.80, "next step\n" + r"$t + 1$", ha="center", va="center", fontsize=9.8, style="italic", color="#102030")
+
+    out_base = out_dir / "fig0_pipeline"
+    fig.savefig(f"{out_base}.png", dpi=300, bbox_inches="tight", facecolor="white")
+    fig.savefig(f"{out_base}.pdf", bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    print(f"[OK] Saved {out_base}.png/.pdf")
 
 
 def setup_ieee_style() -> None:
@@ -126,12 +212,13 @@ def generate_main_tables(df: pd.DataFrame, out_dir: Path) -> None:
             row = sub[sub["method"] == method]
             if row.empty:
                 continue
-            md_cells = [ds if m_idx == 0 else "", method]
+            d_method = disp(method)
+            md_cells = [ds if m_idx == 0 else "", d_method]
             tex_cells = [
                 f"\\multirow{{{len(methods)}}}{{*}}{{\\texttt{{{ds.replace('_', r'\_')}}}}}"
                 if m_idx == 0
                 else "",
-                f"\\texttt{{{method.replace('_', r'\_')}}}" if method == "CEP_Pool" else method,
+                f"\\texttt{{{d_method}}}" if method == "CEP_Pool" else d_method,
             ]
 
             for metric in metrics:
@@ -217,9 +304,10 @@ def generate_real_tables(real_path: Path, out_dir: Path) -> None:
             reuse_s = f"{int(r['pool_reuses'])} / {int(r['pool_size'])}"
             lat_s = f"**{r['avg_latency_us']:.1f}**" if abs(r["avg_latency_us"] - best_lat) < 1e-6 else f"{r['avg_latency_us']:.1f}"
 
+            d_method = disp(method)
             md_lines.append(
                 "| "
-                + " | ".join([ds if m_idx == 0 else "", method, m1_s, tdr_s, far_s, f_s, acc_s, post_s, reuse_s, lat_s])
+                + " | ".join([ds if m_idx == 0 else "", d_method, m1_s, tdr_s, far_s, f_s, acc_s, post_s, reuse_s, lat_s])
                 + " |"
             )
 
@@ -230,7 +318,7 @@ def generate_real_tables(real_path: Path, out_dir: Path) -> None:
 
             tex_cells = [
                 f"\\multirow{{{len(methods)}}}{{*}}{{\\texttt{{{ds.replace('_', r'\_')}}}}}" if m_idx == 0 else "",
-                f"\\texttt{{{method.replace('_', r'\_')}}}" if method == "CEP_Pool" else method,
+                f"\\texttt{{{d_method}}}" if method == "CEP_Pool" else d_method,
                 _to_tex(m1_s),
                 _to_tex(tdr_s),
                 _to_tex(far_s),
@@ -284,7 +372,7 @@ def plot_error_rate_timelines(results_dir: Path, out_dir: Path) -> None:
             ax.plot(
                 df_plot["t"],
                 df_plot[f"{m}_roll_err"],
-                label=m,
+                label=disp(m),
                 color=PALETTE.get(m),
                 linewidth=1.85 if is_ours else 1.05,
                 alpha=0.95 if is_ours else 0.72,
@@ -347,6 +435,7 @@ def plot_m1_heatmap(df: pd.DataFrame, out_dir: Path) -> None:
     methods = [m for m in METHOD_ORDER if m in pivot.index]
     sorted_cols = pivot.mean(axis=0).sort_values(ascending=True).index.tolist()
     pivot = pivot.loc[methods, sorted_cols]
+    pivot.index = [disp(m) for m in pivot.index]
 
     fig, ax = plt.subplots(figsize=(5.4, 3.0))
     sns.heatmap(
@@ -391,6 +480,7 @@ def plot_friedman_cd_diagram(df: pd.DataFrame, out_dir: Path) -> None:
     stat, p_val = stats.friedmanchisquare(*[pivot[m].values for m in methods])
     ranks = pivot.rank(axis=1, ascending=False)
     avg_ranks = ranks.mean(axis=0).sort_values(ascending=True)
+    avg_ranks_disp = avg_ranks.rename(index=disp)
 
     q_alpha = NEMENYI_Q_005.get(k, 2.569)
     cd = q_alpha * math.sqrt(k * (k + 1) / (6.0 * n_blocks))
@@ -399,7 +489,7 @@ def plot_friedman_cd_diagram(df: pd.DataFrame, out_dir: Path) -> None:
         f"Friedman Test on M1 (N={n_blocks} dataset-seed blocks, k={k} methods)\n"
         f"Chi2 = {stat:.4f}, p-value = {p_val:.6f}\n"
         f"Nemenyi Critical Difference (alpha=0.05): CD = {cd:.4f}\n"
-        f"Average Ranks (lower is better):\n{avg_ranks.to_string()}\n"
+        f"Average Ranks (lower is better):\n{avg_ranks_disp.to_string()}\n"
     )
     (out_dir / "stats_friedman.txt").write_text(report, encoding="utf-8")
     print(f"[OK] Friedman Chi2={stat:.3f}, p={p_val:.6f}, CD={cd:.4f}")
@@ -436,7 +526,7 @@ def plot_friedman_cd_diagram(df: pd.DataFrame, out_dir: Path) -> None:
             ax.text(
                 0.84,
                 y_text,
-                f"{m} ({r:.2f})",
+                f"{disp(m)} ({r:.2f})",
                 ha="left",
                 va="center",
                 fontsize=9.5,
@@ -449,7 +539,7 @@ def plot_friedman_cd_diagram(df: pd.DataFrame, out_dir: Path) -> None:
             ax.text(
                 k + 0.16,
                 y_text,
-                f"{m} ({r:.2f})",
+                f"{disp(m)} ({r:.2f})",
                 ha="right",
                 va="center",
                 fontsize=9.5,
@@ -526,7 +616,7 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
             ax.set_title(title, fontsize=10)
             ax.set_ylabel(ylabel, fontsize=9.5)
             ax.set_xticks(x)
-            ax.set_xticklabels(variants, rotation=16, ha="right", fontsize=8.5)
+            ax.set_xticklabels([disp(v) for v in variants], rotation=16, ha="right", fontsize=8.5)
             if ylim is not None:
                 ax.set_ylim(*ylim)
             else:
@@ -566,7 +656,7 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
                 marker="o",
                 markersize=5.0,
                 lw=2.0 if is_ours else 1.4,
-                label=m,
+                label=disp(m),
                 color=PALETTE.get(m),
             )
             axes[1].plot(
@@ -575,7 +665,7 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
                 marker="o",
                 markersize=5.0,
                 lw=2.0 if is_ours else 1.4,
-                label=m,
+                label=disp(m),
                 color=PALETTE.get(m),
             )
 
@@ -629,7 +719,7 @@ def plot_real_world_summary(results_dir: Path, out_dir: Path) -> None:
     w = 0.19
     for i, m in enumerate(methods):
         vals = [float(df[(df["dataset"] == d) & (df["method"] == m)]["M1"].iloc[0]) for d in ins_ds]
-        axes[0].bar(x + (i - 1.5) * w, vals, width=w, label=m, color=PALETTE[m], edgecolor="white", lw=0.4)
+        axes[0].bar(x + (i - 1.5) * w, vals, width=w, label=disp(m), color=PALETTE[m], edgecolor="white", lw=0.4)
     axes[0].set_xticks(x)
     axes[0].set_xticklabels(ins_labels)
     axes[0].set_ylabel("M1 Score")
@@ -642,7 +732,7 @@ def plot_real_world_summary(results_dir: Path, out_dir: Path) -> None:
     x2 = np.arange(len(all_ds))
     for i, m in enumerate(methods):
         vals = [int(df[(df["dataset"] == d) & (df["method"] == m)]["false"].iloc[0]) for d in all_ds]
-        axes[1].bar(x2 + (i - 1.5) * w, vals, width=w, label=m, color=PALETTE[m], edgecolor="white", lw=0.4)
+        axes[1].bar(x2 + (i - 1.5) * w, vals, width=w, label=disp(m), color=PALETTE[m], edgecolor="white", lw=0.4)
     axes[1].set_xticks(x2)
     axes[1].set_xticklabels(all_labels)
     axes[1].set_ylabel("False / Spurious Alarms")
@@ -706,6 +796,7 @@ def main() -> None:
         raise FileNotFoundError(f"Missing {summary_path}. Run run_benchmark.py or consumer.py first.")
 
     df = pd.read_csv(summary_path)
+    plot_pipeline_diagram(out_dir)
     generate_main_tables(df, out_dir)
     generate_real_tables(results_dir / "real_summary.csv", out_dir)
     plot_error_rate_timelines(results_dir, out_dir)

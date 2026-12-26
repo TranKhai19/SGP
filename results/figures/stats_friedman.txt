@@ -4,6 +4,6 @@ Nemenyi Critical Difference (alpha=0.05): CD = 1.0488
 Average Ranks (lower is better):
 method
 DDM            1.450
-CEP_Pool       2.200
+SGP            2.200
 ADWIN          2.825
 PageHinkley    3.525

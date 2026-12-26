@@ -62,7 +62,7 @@ Email: \{tranduykhai, voducluat\}@dtu.edu.vn}
 
 \begin{abstract}
 \normalfont
-Online classifiers behind brokers such as Apache Kafka face two bottlenecks: reset-on-drift detectors discard useful models when prior regimes recur, and delayed labels blind supervised triggers across transitions. We present a reproducible Kafka--River benchmark supporting delayed feedback ($d \in \{0, 50, 200, 500\}$) and \texttt{CEP\_Pool}, a replay-free model pool adapted from Continuous Evolution Pool (CEP). \texttt{CEP\_Pool} fingerprints concepts via $O(1)$ marginal and class-conditional statistical genes, retrieves matching Hoeffding Trees after an $80$-sample probe, and bounds memory via least-recently-used eviction. Across four synthetic streams (five seeds) and four real-world \texttt{INSECTS} and \texttt{Elec2} streams ($202{,}296$ real samples) under the $[0, 1]$ protocol of Iovine et al. (2026), \texttt{CEP\_Pool} achieves the shortest delay ($\text{MTD}_{\text{norm}} = 0.019$) and highest post-drift accuracy ($0.896$ vs.\ $0.870$ for DDM) on \texttt{Sine\_Reocc}, matches DDM on \texttt{Agrawal\_Abr}, and ranks second overall ($2.200$, tied with DDM's $1.450$, $\text{CD} = 1.0488$). On real recurring data (\texttt{Ins\_Reocc\_Bal}), it attains the top $M_1$ ($0.109$ vs.\ $0.057$ for DDM) and cuts false alarms by $43.1\%$--$74.6\%$ across \texttt{INSECTS}.
+Online classifiers behind brokers such as Apache Kafka face two bottlenecks: reset-on-drift detectors discard useful models when prior regimes recur, and delayed labels blind supervised triggers across transitions. We present a reproducible Kafka--River benchmark supporting delayed feedback ($d \in \{0, 50, 200, 500\}$) and Statistical-Gene Pool (\texttt{SGP}), a replay-free model pool adapted from Continuous Evolution Pool (CEP). \texttt{SGP} fingerprints concepts via $O(1)$ marginal and class-conditional statistical genes, retrieves matching Hoeffding Trees after an $80$-sample probe, and bounds memory via least-recently-used eviction. Across four synthetic streams (five seeds) and four real-world \texttt{INSECTS} and \texttt{Elec2} streams ($202{,}296$ real samples) under the $[0, 1]$ protocol of Iovine et al. (2026), \texttt{SGP} achieves the shortest delay ($\text{MTD}_{\text{norm}} = 0.019$) and highest post-drift accuracy ($0.896$ vs.\ $0.870$ for DDM) on \texttt{Sine\_Reocc}, matches DDM on \texttt{Agrawal\_Abr}, and ranks second overall ($2.200$, tied with DDM's $1.450$, $\text{CD} = 1.0488$). On real recurring data (\texttt{Ins\_Reocc\_Bal}), it attains the top $M_1$ ($0.109$ vs.\ $0.057$ for DDM) and cuts false alarms by $43.1\%$--$74.6\%$ across \texttt{INSECTS}.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -74,17 +74,17 @@ Streaming classifiers in production rarely run in standalone scripts. In fraud s
 
 Hard resets create two blind spots. First, real regimes recur across daily or seasonal cycles~\cite{gunasekara2024recurrent}, so discarding converged models forces slow relearning whenever a past concept returns~\cite{cossu2026guide}. Second, delayed labels postpone error-based alarms and leave predictions stale across the delay gap~\cite{wang2026dtgol}. Prior studies also often conflate repeated alarms with false positives or omit finite detection horizons~\cite{iovine2026benchmark}.
 
-Without buffering raw examples, we ask: \emph{can $O(1)$ statistical genes retrieve prior classifiers over live Kafka streams without degrading stability when concepts do not recur?} Fig.~\ref{fig:pipeline} outlines our closed-loop workflow. We adapt Continuous Evolution Pool (CEP)~\cite{zhan2026cep} to supervised classification streams as \texttt{CEP\_Pool}, deploy it in a Kafka--River benchmark, and score all methods under the $[0, 1]$ protocol of Iovine et al.~\cite{iovine2026benchmark}. Our contributions are:
+Without buffering raw examples, we ask: \emph{can $O(1)$ statistical genes retrieve prior classifiers over live Kafka streams without degrading stability when concepts do not recur?} Fig.~\ref{fig:pipeline} outlines our closed-loop workflow. We adapt Continuous Evolution Pool (CEP)~\cite{zhan2026cep} to supervised classification streams as Statistical-Gene Pool (\texttt{SGP}), deploy it in a Kafka--River benchmark, and score all methods under the $[0, 1]$ protocol of Iovine et al.~\cite{iovine2026benchmark}. Our contributions are:
 \begin{itemize}
     \item A reproducible Apache Kafka and River~\cite{montiel2021river} pipeline sharing \texttt{HoeffdingTreeClassifier}, supporting parallel prequential runs, label delay ($d \in \{0, 50, 200, 500\}$), and latency profiling ($\mu$s/sample).
-    \item \texttt{CEP\_Pool}, a replay-free pool combining $O(1)$ global ($P(X)$) and local class-conditional ($P(X \mid Y)$, $P(Y)$) genes for probe retrieval, spawning, and least-recently-used (LRU) eviction.
+    \item Statistical-Gene Pool (\texttt{SGP}), a replay-free pool combining $O(1)$ global ($P(X)$) and local class-conditional ($P(X \mid Y)$, $P(Y)$) genes for probe retrieval, spawning, and least-recently-used (LRU) eviction.
     \item An empirical evaluation across synthetic streams, Friedman--Nemenyi tests, ablations, delayed feedback, and real-world \texttt{INSECTS} and \texttt{Elec2} streams, with candid failure analyses.
 \end{itemize}
 
 \begin{figure}[!t]
     \centering
     \includegraphics[width=0.90\columnwidth]{fig0_pipeline}
-    \caption{Closed-loop Kafka--River and \texttt{CEP\_Pool} workflow, cycling from delayed Kafka ingestion ($d$) through detection, gene-based pool adaptation, and bounded $[0, 1]$ evaluation.}
+    \caption{Closed-loop Kafka--River and Statistical-Gene Pool (\texttt{SGP}) workflow, cycling from delayed Kafka ingestion ($d$) through detection, gene-based pool adaptation, and bounded $[0, 1]$ evaluation.}
     \label{fig:pipeline}
 \end{figure}
 
@@ -105,25 +105,25 @@ Dataset & Method & $M_1 \uparrow$ & $\text{TDR} \uparrow$ & $\text{FAR} \downarr
  & ADWIN & 0.126 $\pm$ 0.114 & \textbf{0.700 $\pm$ 0.447} & 0.779 $\pm$ 0.133 & 0.574 $\pm$ 0.380 & 0.768 $\pm$ 0.013 & 0.630 $\pm$ 0.027 & \textbf{7.6 $\pm$ 1.5} \\
  & DDM & \textbf{0.468 $\pm$ 0.007} & 0.500 $\pm$ 0.000 & \textbf{0.000 $\pm$ 0.000} & \textbf{0.064 $\pm$ 0.013} & \textbf{0.826 $\pm$ 0.004} & \textbf{0.639 $\pm$ 0.030} & 9.8 $\pm$ 1.3 \\
  & PageHinkley & 0.110 $\pm$ 0.095 & \textbf{0.700 $\pm$ 0.274} & 0.770 $\pm$ 0.102 & 0.411 $\pm$ 0.162 & 0.753 $\pm$ 0.020 & 0.597 $\pm$ 0.033 & 9.0 $\pm$ 1.0 \\
- & \texttt{CEP\_Pool} & \textbf{0.468 $\pm$ 0.007} & 0.500 $\pm$ 0.000 & \textbf{0.000 $\pm$ 0.000} & \textbf{0.064 $\pm$ 0.013} & \textbf{0.826 $\pm$ 0.004} & \textbf{0.639 $\pm$ 0.030} & 29.5 $\pm$ 4.2 \\
+ & \texttt{SGP} & \textbf{0.468 $\pm$ 0.007} & 0.500 $\pm$ 0.000 & \textbf{0.000 $\pm$ 0.000} & \textbf{0.064 $\pm$ 0.013} & \textbf{0.826 $\pm$ 0.004} & \textbf{0.639 $\pm$ 0.030} & 29.5 $\pm$ 4.2 \\
 \midrule
 \multirow{4}{*}{\texttt{SEA\_Abr}}
  & ADWIN & 0.403 $\pm$ 0.273 & 0.700 $\pm$ 0.274 & 0.200 $\pm$ 0.274 & 0.331 $\pm$ 0.118 & 0.938 $\pm$ 0.005 & 0.894 $\pm$ 0.011 & \textbf{4.3 $\pm$ 0.8} \\
  & DDM & \textbf{0.595 $\pm$ 0.259} & \textbf{0.800 $\pm$ 0.274} & \textbf{0.000 $\pm$ 0.000} & \textbf{0.279 $\pm$ 0.099} & 0.939 $\pm$ 0.005 & 0.888 $\pm$ 0.012 & 7.2 $\pm$ 1.0 \\
  & PageHinkley & 0.091 $\pm$ 0.081 & 0.400 $\pm$ 0.224 & 0.400 $\pm$ 0.418 & 0.751 $\pm$ 0.229 & \textbf{0.940 $\pm$ 0.002} & \textbf{0.897 $\pm$ 0.014} & 6.3 $\pm$ 1.0 \\
- & \texttt{CEP\_Pool} & 0.384 $\pm$ 0.225 & 0.700 $\pm$ 0.274 & 0.120 $\pm$ 0.268 & 0.368 $\pm$ 0.179 & \textbf{0.940 $\pm$ 0.003} & 0.893 $\pm$ 0.019 & 15.0 $\pm$ 1.7 \\
+ & \texttt{SGP} & 0.384 $\pm$ 0.225 & 0.700 $\pm$ 0.274 & 0.120 $\pm$ 0.268 & 0.368 $\pm$ 0.179 & \textbf{0.940 $\pm$ 0.003} & 0.893 $\pm$ 0.019 & 15.0 $\pm$ 1.7 \\
 \midrule
 \multirow{4}{*}{\texttt{SEA\_Grad}}
  & ADWIN & 0.304 $\pm$ 0.262 & 0.500 $\pm$ 0.354 & 0.300 $\pm$ 0.447 & 0.472 $\pm$ 0.309 & 0.938 $\pm$ 0.004 & 0.903 $\pm$ 0.008 & \textbf{5.1 $\pm$ 0.6} \\
  & DDM & \textbf{0.525 $\pm$ 0.287} & \textbf{0.700 $\pm$ 0.274} & \textbf{0.000 $\pm$ 0.000} & 0.283 $\pm$ 0.131 & 0.939 $\pm$ 0.006 & 0.900 $\pm$ 0.009 & 8.0 $\pm$ 0.7 \\
  & PageHinkley & 0.077 $\pm$ 0.055 & 0.400 $\pm$ 0.224 & 0.300 $\pm$ 0.447 & 0.787 $\pm$ 0.220 & 0.937 $\pm$ 0.005 & \textbf{0.905 $\pm$ 0.006} & 7.4 $\pm$ 1.3 \\
- & \texttt{CEP\_Pool} & 0.502 $\pm$ 0.200 & \textbf{0.700 $\pm$ 0.274} & \textbf{0.000 $\pm$ 0.000} & \textbf{0.281 $\pm$ 0.099} & \textbf{0.940 $\pm$ 0.004} & 0.896 $\pm$ 0.011 & 17.1 $\pm$ 1.5 \\
+ & \texttt{SGP} & 0.502 $\pm$ 0.200 & \textbf{0.700 $\pm$ 0.274} & \textbf{0.000 $\pm$ 0.000} & \textbf{0.281 $\pm$ 0.099} & \textbf{0.940 $\pm$ 0.004} & 0.896 $\pm$ 0.011 & 17.1 $\pm$ 1.5 \\
 \midrule
 \multirow{4}{*}{\texttt{Sine\_Reocc}}
  & ADWIN & 0.531 $\pm$ 0.155 & \textbf{1.000 $\pm$ 0.000} & 0.440 $\pm$ 0.146 & 0.059 $\pm$ 0.035 & 0.937 $\pm$ 0.003 & 0.850 $\pm$ 0.014 & \textbf{5.6 $\pm$ 2.0} \\
  & DDM & \textbf{0.844 $\pm$ 0.178} & \textbf{1.000 $\pm$ 0.000} & \textbf{0.133 $\pm$ 0.183} & 0.026 $\pm$ 0.001 & 0.942 $\pm$ 0.007 & 0.870 $\pm$ 0.013 & 8.8 $\pm$ 1.4 \\
  & PageHinkley & 0.553 $\pm$ 0.078 & \textbf{1.000 $\pm$ 0.000} & 0.400 $\pm$ 0.091 & 0.076 $\pm$ 0.048 & 0.936 $\pm$ 0.003 & 0.820 $\pm$ 0.009 & 8.1 $\pm$ 2.0 \\
- & \texttt{CEP\_Pool} & 0.374 $\pm$ 0.123 & \textbf{1.000 $\pm$ 0.000} & 0.618 $\pm$ 0.125 & \textbf{0.019 $\pm$ 0.010} & \textbf{0.944 $\pm$ 0.003} & \textbf{0.896 $\pm$ 0.026} & 15.9 $\pm$ 3.3 \\
+ & \texttt{SGP} & 0.374 $\pm$ 0.123 & \textbf{1.000 $\pm$ 0.000} & 0.618 $\pm$ 0.125 & \textbf{0.019 $\pm$ 0.010} & \textbf{0.944 $\pm$ 0.003} & \textbf{0.896 $\pm$ 0.026} & 15.9 $\pm$ 3.3 \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -135,7 +135,7 @@ Concept drift divides into \emph{real drift}, where $P_t(Y \mid X)$ changes, and
 Error-based detectors monitor $e_t = \mathbb{I}(\hat{y}_t \neq y_t)$~\cite{iovine2026benchmark}. Standard baselines in River~\cite{montiel2021river} include DDM (flagging drift when Bernoulli error plus standard deviation rises $3\sigma$ above its running minimum), ADWIN (splitting a variable window when sub-windows diverge beyond $\delta$), and Page-Hinkley (monitoring cumulative mean deviations). Pairing fixed-threshold detectors with hard resets forgets prior concepts whenever regimes recur~\cite{gunasekara2024recurrent, cossu2026guide}.
 
 \subsection{Recurring Regime Adaptation and Model Pooling}
-Recent continual learners balance stability and plasticity via adaptive memory realignment or replay buffers~\cite{ashrafee2026amr}, incurring sample-storage overhead. To avoid replay, Zhan et al.~\cite{zhan2026cep} proposed Continuous Evolution Pool (CEP) for time-series forecasting, using lightweight statistical genes (an exponential moving average local gene plus an $O(1)$ global gene) for retrieval, spawning, and pruning; Li et al.~\cite{li2026pool} similarly studied pool-based reuse for time series. Because real classification drift can flip $P(Y \mid X)$ under stationary $P(X)$, \texttt{CEP\_Pool} redefines the local gene around $P(X \mid Y)$ and class priors $P(Y)$.
+Recent continual learners balance stability and plasticity via adaptive memory realignment or replay buffers~\cite{ashrafee2026amr}, incurring sample-storage overhead. To avoid replay, Zhan et al.~\cite{zhan2026cep} proposed Continuous Evolution Pool (CEP) for time-series forecasting, using lightweight statistical genes (an exponential moving average local gene plus an $O(1)$ global gene) for retrieval, spawning, and pruning; Li et al.~\cite{li2026pool} similarly studied pool-based reuse for time series. Because real classification drift can flip $P(Y \mid X)$ under stationary $P(X)$, \texttt{SGP} redefines the local gene around $P(X \mid Y)$ and class priors $P(Y)$.
 
 \subsection{Delayed Feedback and Standardized Evaluation}
 For delayed labels, DT-GOL~\cite{wang2026dtgol} uses dual-track geometric updates in non-stationary streams but does not reuse recurring models, while Lukats et al.~\cite{lukats2025unsupervised} benchmarked unsupervised detectors on real streams such as \texttt{INSECTS} when labels are absent or late. Iovine et al.~\cite{iovine2026benchmark} formalized finite detection windows, repeated-alarm separation, and bounded $[0, 1]$ scores. We apply this protocol across both synthetic streams and four real-world \texttt{INSECTS} and \texttt{Elec2} streams over Apache Kafka.
@@ -175,13 +175,13 @@ For delayed labels, DT-GOL~\cite{wang2026dtgol} uses dual-track geometric update
 Following the closed loop in Fig.~\ref{fig:pipeline}, decoupling stream emission via Apache Kafka (KRaft mode) ensures every detector consumes the exact same event order:
 \begin{itemize}
     \item \textbf{Kafka ingestion (Step 1):} The producer emits JSON tuples $(t, \mathbf{x}_t, y_t)$ over an isolated topic, tagging true drift indices only for offline scoring. Under delay $d$, learners predict $\hat{y}_t$ upon arrival and queue $(t, \mathbf{x}_t, y_t, e_t)$ in a FIFO buffer of length $d$ so updates run at $t + d$.
-    \item \textbf{Predict and detect (Step 2):} \texttt{CEP\_Pool} predicts with its active tree, updates $O(1)$ genes, and feeds $e_t = \mathbb{I}(\hat{y}_t \neq y_t)$ to DDM.
-    \item \textbf{\texttt{CEP\_Pool} adaptation (Step 3):} On drift, \texttt{CEP\_Pool} archives the current concept, probes for $80$ samples, retrieves a matching tree or spawns a new one, and bounds memory via LRU eviction.
+    \item \textbf{Predict and detect (Step 2):} \texttt{SGP} predicts with its active tree, updates $O(1)$ genes, and feeds $e_t = \mathbb{I}(\hat{y}_t \neq y_t)$ to DDM.
+    \item \textbf{\texttt{SGP} adaptation (Step 3):} On drift, \texttt{SGP} archives the current concept, probes for $80$ samples, retrieves a matching tree or spawns a new one, and bounds memory via LRU eviction.
     \item \textbf{Evaluate and update (Step 4):} ADWIN, DDM, and Page-Hinkley run in parallel on the identical stream. \texttt{time.perf\_counter()} isolates compute latency ($\mu$s/sample) from Kafka I/O before scoring $[0, 1]$ metrics and advancing to $t + 1$.
 \end{itemize}
 
 \subsection{Lightweight $O(1)$ Statistical Genes}
-Adapting CEP's dual-gene design~\cite{zhan2026cep}, \texttt{CEP\_Pool} maintains a \texttt{StatisticalGene} $G_k$ per concept $k$ via Welford's $O(1)$ online mean/variance recursion without raw-sample storage:
+Adapting CEP's dual-gene design~\cite{zhan2026cep}, \texttt{SGP} maintains a \texttt{StatisticalGene} $G_k$ per concept $k$ via Welford's $O(1)$ online mean/variance recursion without raw-sample storage:
 \begin{itemize}
     \item \textbf{Global gene ($G_k^{\text{glob}}$):} Running $(\mu_{k,f}, \sigma_{k,f})$ per numeric feature $f$, summarizing marginal $P_k(X)$.
     \item \textbf{Local gene ($G_k^{\text{loc}}$):} Class priors $\hat{p}_k(c)$ and class-conditional $(\mu_{k,c,f}, \sigma_{k,c,f})$, capturing $P_k(Y)$ and $P_k(X \mid Y)$.
@@ -198,17 +198,17 @@ Let $D_{\text{glob}}(G_a, G_b)$ average $d_{W_2}$ over shared features, and let 
 \end{equation}
 
 \subsection{Pool Lifecycle: Probe, Retrieval, Evolution, and Elimination}
-As shown in Step~3 of Fig.~\ref{fig:pipeline} and Algorithm~\ref{alg:cep_pool}, \texttt{CEP\_Pool} manages active $(h_{\text{act}}, G_{\text{act}})$, detector $\mathcal{D}$ (DDM), and pool $\mathcal{P}$ (capacity $K_{\max}$):
+As shown in Step~3 of Fig.~\ref{fig:pipeline} and Algorithm~\ref{alg:sgp}, \texttt{SGP} manages active $(h_{\text{act}}, G_{\text{act}})$, detector $\mathcal{D}$ (DDM), and pool $\mathcal{P}$ (capacity $K_{\max}$):
 \begin{itemize}
     \item \textbf{Archiving and elimination:} On drift, $(h_{\text{act}}, G_{\text{act}})$ is archived only if it observed $N_{\min} = 300$ samples; if $|\mathcal{P}| > K_{\max}$, the LRU entry is evicted.
-    \item \textbf{Probe window:} \texttt{CEP\_Pool} probes for $W_p = 80$ samples using a fresh shadow tree $h_{\text{sh}}$ and gene $G_{\text{probe}}$, excluding the just-drifted concept $\text{id}_{\text{excl}}$, predicting via whichever eligible candidate has fewest probe errors while buffering $\mathcal{B}_p$.
+    \item \textbf{Probe window:} \texttt{SGP} probes for $W_p = 80$ samples using a fresh shadow tree $h_{\text{sh}}$ and gene $G_{\text{probe}}$, excluding the just-drifted concept $\text{id}_{\text{excl}}$, predicting via whichever eligible candidate has fewest probe errors while buffering $\mathcal{B}_p$.
     \item \textbf{Retrieval vs.\ evolution:} If the closest eligible entry $i^*$ satisfies $D(G_{\text{probe}}, G_{i^*}) \le \theta_g = 0.12$, it is reactivated and updated on $\mathcal{B}_p$; otherwise, $(h_{\text{sh}}, G_{\text{probe}})$ spawns a new concept.
     \item \textbf{Cooldown:} After switching or spawning, $\mathcal{D}$ resets and stays muted for $W_c = 250$ samples to suppress immediate alarm cascades.
 \end{itemize}
 
 \begin{algorithm}[!t]
-\caption{\texttt{CEP\_Pool} Prequential Step with Gene Retrieval}
-\label{alg:cep_pool}
+\caption{\texttt{SGP} Prequential Step with Gene Retrieval}
+\label{alg:sgp}
 \footnotesize
 \begin{algorithmic}[1]
 \REQUIRE $(t, \mathbf{x}_t, y_t)$; active $(h_{\text{act}}, G_{\text{act}}, \text{id}_{\text{act}})$; $\mathcal{P}$; $\mathcal{D}$; $W_p, \theta_g, N_{\min}, W_c, K_{\max}$
@@ -268,7 +268,7 @@ We stream four synthetic River~\cite{montiel2021river} benchmarks via Kafka ($10
 Ablations ($3$ seeds, $K_{\max} = 2$) use \texttt{Sine\_Multi} ($24{,}000$ samples, five drifts cycling four Sine functions) and extended \texttt{SEA\_Abr} ($20{,}000$ samples, four drifts). Delayed feedback sweeps $d \in \{0, 50, 200, 500\}$ on \texttt{Sine\_Reocc} ($2$ seeds). Real-world validation streams $202{,}296$ samples over Kafka: three $33$-feature, $6$-class \texttt{INSECTS} variants with official drift timestamps (\texttt{Ins\_Abr\_Bal}: $52{,}848$ samples, $5$ drifts; \texttt{Ins\_Grad\_Bal}: $24{,}150$ samples, $1$ drift; \texttt{Ins\_Reocc\_Bal}: $79{,}986$ samples, $2$ recurring transitions) and \texttt{Elec2} ($45{,}312$ samples, $8$ features, unlabeled seasonal pricing)~\cite{montiel2021river, lukats2025unsupervised}.
 
 \subsection{Baselines and Hyperparameter Configuration}
-All runs use Python 3.11 and River's default \texttt{HoeffdingTreeClassifier}~\cite{montiel2021river}. Reset baselines use River's ADWIN ($\delta = 0.002$), DDM (warning $2.0$, drift $3.0$, min $30$ instances), and Page-Hinkley ($\delta = 0.005$, $\lambda = 50$, $\alpha = 0.9999$). \texttt{CEP\_Pool} uses DDM internally with $K_{\max} = 5$, $W_p = 80$, $\theta_g = 0.12$, $N_{\min} = 300$, and $W_c = 250$.
+All runs use Python 3.11 and River's default \texttt{HoeffdingTreeClassifier}~\cite{montiel2021river}. Reset baselines use River's ADWIN ($\delta = 0.002$), DDM (warning $2.0$, drift $3.0$, min $30$ instances), and Page-Hinkley ($\delta = 0.005$, $\lambda = 50$, $\alpha = 0.9999$). \texttt{SGP} uses DDM internally with $K_{\max} = 5$, $W_p = 80$, $\theta_g = 0.12$, $N_{\min} = 300$, and $W_c = 250$.
 
 \subsection{Bounded Evaluation Metrics and Statistical Testing}
 Following Iovine et al.~\cite{iovine2026benchmark}, each ground-truth drift $t_j^*$ defines a finite window $[t_j^*, t_j^* + D_{\max}]$ ($D_{\max} = 1000$). The first alarm inside a window is a True Detection ($N_{\text{TD}}$) with delay $\Delta_j$; later alarms inside that window are Repeated Alarms ($N_{\text{Rep}}$); alarms outside all windows are False Alarms ($N_{\text{FA}}$). Over $N_D$ drifts, bounded $[0, 1]$ metrics are defined in~(\ref{eq:tdr_far})--(\ref{eq:m1}):
@@ -294,8 +294,8 @@ Results address five research questions: synthetic trade-offs (RQ1), ranking (RQ
 Table~\ref{tab:main_results} reports five-seed synthetic results and Fig.~\ref{fig:error_timelines} plots zoomed rolling errors for seed $42$:
 \begin{itemize}
     \item \textbf{Fast recovery vs.\ false alarms on \texttt{Sine\_Reocc}:} At $t = 7000$ (Fig.~\ref{fig:error_timelines}(d)), retrieving Concept~0 yields the shortest delay ($\text{MTD}_{\text{norm}} = 0.019$), top accuracy ($0.944$), and highest post-drift accuracy ($0.896$, beating DDM by $2.6$ points, ADWIN by $4.6$, and Page-Hinkley by $7.6$). However, three spurious alarms during $t = 3600$--$4500$ ($t = 3647, 4056, 4479$) fire after the $250$-sample cooldown re-arms DDM during early tree growth, raising $\text{FAR}$ to $0.618$ and cutting $M_1$ to $0.374$ (vs.\ $0.844$ DDM).
-    \item \textbf{Conservative fallback on \texttt{Agrawal\_Abr}:} Without recurring shifts triggering retrieval, \texttt{CEP\_Pool} matches DDM across every metric ($M_1 = 0.468$, Acc $0.826$, Post-Drift Acc $0.639$, $\text{FAR} = 0.000$), adding only gene-update cost ($29.5$ vs.\ $9.8\;\mu$s/sample).
-    \item \textbf{Stable SEA performance:} On \texttt{SEA\_Grad}, \texttt{CEP\_Pool} reaches $\text{FAR} = 0.000$, shortest delay ($0.281$), top accuracy ($0.940$), and $M_1 = 0.502$ (vs.\ $0.525$ DDM); on \texttt{SEA\_Abr}, it ties for top accuracy ($0.940$, $M_1 = 0.384$). Compute latency stays within $15.0$--$29.5\;\mu$s/sample ($33{,}000$--$66{,}000$ samples/s).
+    \item \textbf{Conservative fallback on \texttt{Agrawal\_Abr}:} Without recurring shifts triggering retrieval, \texttt{SGP} matches DDM across every metric ($M_1 = 0.468$, Acc $0.826$, Post-Drift Acc $0.639$, $\text{FAR} = 0.000$), adding only gene-update cost ($29.5$ vs.\ $9.8\;\mu$s/sample).
+    \item \textbf{Stable SEA performance:} On \texttt{SEA\_Grad}, \texttt{SGP} reaches $\text{FAR} = 0.000$, shortest delay ($0.281$), top accuracy ($0.940$), and $M_1 = 0.502$ (vs.\ $0.525$ DDM); on \texttt{SEA\_Abr}, it ties for top accuracy ($0.940$, $M_1 = 0.384$). Compute latency stays within $15.0$--$29.5\;\mu$s/sample ($33{,}000$--$66{,}000$ samples/s).
 \end{itemize}
 
 \begin{figure}[!t]
@@ -306,7 +306,7 @@ Table~\ref{tab:main_results} reports five-seed synthetic results and Fig.~\ref{f
 \end{figure}
 
 \subsection{RQ2: Overall Ranking and Statistical Significance}
-Fig.~\ref{fig:heatmap_cd} summarizes $M_1$ across $N = 20$ blocks ($k = 4$). Friedman rejects equal performance ($\chi^2 = 29.5131$, $p = 0.000002$), ranking DDM first ($1.450$), \texttt{CEP\_Pool} second ($2.200$), ADWIN third ($2.825$), and Page-Hinkley fourth ($3.525$). Under Nemenyi ($\text{CD} = 1.0488$), DDM and \texttt{CEP\_Pool} are statistically tied ($0.750 < \text{CD}$), both beat Page-Hinkley ($2.075, 1.325 > \text{CD}$), and DDM also beats ADWIN ($1.375 > \text{CD}$).
+Fig.~\ref{fig:heatmap_cd} summarizes $M_1$ across $N = 20$ blocks ($k = 4$). Friedman rejects equal performance ($\chi^2 = 29.5131$, $p = 0.000002$), ranking DDM first ($1.450$), \texttt{SGP} second ($2.200$), ADWIN third ($2.825$), and Page-Hinkley fourth ($3.525$). Under Nemenyi ($\text{CD} = 1.0488$), DDM and \texttt{SGP} are statistically tied ($0.750 < \text{CD}$), both beat Page-Hinkley ($2.075, 1.325 > \text{CD}$), and DDM also beats ADWIN ($1.375 > \text{CD}$).
 
 \begin{figure*}[!t]
     \centering
@@ -318,20 +318,20 @@ Fig.~\ref{fig:heatmap_cd} summarizes $M_1$ across $N = 20$ blocks ($k = 4$). Fri
 \subsection{RQ3: Component Ablation (Genes and Elimination)}
 Fig.~\ref{fig:ablation} isolates components under $K_{\max} = 2$:
 \begin{itemize}
-    \item \textbf{Local gene drives real-drift retrieval:} On \texttt{Sine\_Multi}, removing the local gene (\texttt{CEP\_NoLocal}) drops post-drift accuracy from $0.766 \pm 0.010$ to $0.671 \pm 0.029$ (overall Acc $0.898 \rightarrow 0.733$) because uniform $P(X)$ prevents global-only separation, whereas \texttt{CEP\_NoGlobal} retains $0.785$.
-    \item \textbf{LRU elimination bounds memory:} Disabling eviction (\texttt{CEP\_NoElim}) grows the final pool to $2.33 \pm 0.58$ models (vs.\ $1.00$ for \texttt{CEP\_Full}) and raises reuses to $6.00 \pm 2.00$ (vs.\ $4.33$) for only a $1.4$-point post-drift gain ($0.780$ vs.\ $0.766$). On extended \texttt{SEA\_Abr}, all variants match identically (Acc $0.950$, Post-Drift Acc $0.936$, $0$ reuses).
+    \item \textbf{Local gene drives real-drift retrieval:} On \texttt{Sine\_Multi}, removing the local gene (\texttt{SGP\_NoLocal}) drops post-drift accuracy from $0.766 \pm 0.010$ to $0.671 \pm 0.029$ (overall Acc $0.898 \rightarrow 0.733$) because uniform $P(X)$ prevents global-only separation, whereas \texttt{SGP\_NoGlobal} retains $0.785$.
+    \item \textbf{LRU elimination bounds memory:} Disabling eviction (\texttt{SGP\_NoElim}) grows the final pool to $2.33 \pm 0.58$ models (vs.\ $1.00$ for \texttt{SGP\_Full}) and raises reuses to $6.00 \pm 2.00$ (vs.\ $4.33$) for only a $1.4$-point post-drift gain ($0.780$ vs.\ $0.766$). On extended \texttt{SEA\_Abr}, all variants match identically (Acc $0.950$, Post-Drift Acc $0.936$, $0$ reuses).
 \end{itemize}
 
 \subsection{RQ4: Impact of Delayed Feedback in Kafka Pipelines}
-Fig.~\ref{fig:delay} shows monotonic degradation on \texttt{Sine\_Reocc} across $d \in \{0, 50, 200, 500\}$: accuracy falls from $0.949 \rightarrow 0.800$ (DDM), $0.946 \rightarrow 0.791$ (\texttt{CEP\_Pool}), $0.936 \rightarrow 0.796$ (ADWIN), and $0.937 \rightarrow 0.790$ (Page-Hinkley), while $M_1$ drops from $0.975 \rightarrow 0.441$ (DDM) and $0.438 \rightarrow 0.174$ (\texttt{CEP\_Pool}). At $d = 500$, post-shift labels arrive after the $500$-sample post-drift window closes, collapsing post-drift accuracy to $0.032$--$0.055$. At $d \in \{50, 200\}$, \texttt{CEP\_Pool}'s $80$-sample probe adds latency on top of label delay ($0.654$ vs.\ $0.759$ at $d = 50$; $0.370$ vs.\ $0.462$ at $d = 200$), confirming the need for delay-aware updates~\cite{wang2026dtgol}.
+Fig.~\ref{fig:delay} shows monotonic degradation on \texttt{Sine\_Reocc} across $d \in \{0, 50, 200, 500\}$: accuracy falls from $0.949 \rightarrow 0.800$ (DDM), $0.946 \rightarrow 0.791$ (\texttt{SGP}), $0.936 \rightarrow 0.796$ (ADWIN), and $0.937 \rightarrow 0.790$ (Page-Hinkley), while $M_1$ drops from $0.975 \rightarrow 0.441$ (DDM) and $0.438 \rightarrow 0.174$ (\texttt{SGP}). At $d = 500$, post-shift labels arrive after the $500$-sample post-drift window closes, collapsing post-drift accuracy to $0.032$--$0.055$. At $d \in \{50, 200\}$, \texttt{SGP}'s $80$-sample probe adds latency on top of label delay ($0.654$ vs.\ $0.759$ at $d = 50$; $0.370$ vs.\ $0.462$ at $d = 200$), confirming the need for delay-aware updates~\cite{wang2026dtgol}.
 
 \subsection{RQ5: Real-World Validation on INSECTS and Elec2}
-Fig.~\ref{fig:real_world} evaluates all four methods without per-dataset tuning on $202{,}296$ real samples via Kafka. On recurring sensor stream \texttt{Ins\_Reocc\_Bal} (Fig.~\ref{fig:real_world}(a)), \texttt{CEP\_Pool} attains the highest $M_1$ ($0.109$), nearly doubling DDM ($0.057$) and ADWIN ($0.053$) and tripling Page-Hinkley ($0.035$), with $\text{TDR} = 1.000$ and $4$ pool reuses. Across all three \texttt{INSECTS} streams (Fig.~\ref{fig:real_world}(b)), \texttt{CEP\_Pool} produces the fewest false alarms ($5$, $9$, and $15$; $29$ total vs.\ $51$ DDM, $75$ ADWIN, $114$ Page-Hinkley, a $43.1\%$--$74.6\%$ reduction). On \texttt{Elec2}, \texttt{CEP\_Pool} cuts total alarms by $59.4\%$ relative to DDM ($65$ vs.\ $160$) with $56$ reuses across $4$ archived models at $23.2\;\mu\text{s}$ per sample.
+Fig.~\ref{fig:real_world} evaluates all four methods without per-dataset tuning on $202{,}296$ real samples via Kafka. On recurring sensor stream \texttt{Ins\_Reocc\_Bal} (Fig.~\ref{fig:real_world}(a)), \texttt{SGP} attains the highest $M_1$ ($0.109$), nearly doubling DDM ($0.057$) and ADWIN ($0.053$) and tripling Page-Hinkley ($0.035$), with $\text{TDR} = 1.000$ and $4$ pool reuses. Across all three \texttt{INSECTS} streams (Fig.~\ref{fig:real_world}(b)), \texttt{SGP} produces the fewest false alarms ($5$, $9$, and $15$; $29$ total vs.\ $51$ DDM, $75$ ADWIN, $114$ Page-Hinkley, a $43.1\%$--$74.6\%$ reduction). On \texttt{Elec2}, \texttt{SGP} cuts total alarms by $59.4\%$ relative to DDM ($65$ vs.\ $160$) with $56$ reuses across $4$ archived models at $23.2\;\mu\text{s}$ per sample.
 
-Real streams also expose high-dimensional trade-offs: on \texttt{Ins\_Grad\_Bal}, only DDM attains non-zero $M_1$ ($0.071$); on $33$-feature \texttt{INSECTS}, \texttt{CEP\_Pool} trades $1.8$--$6.0$ accuracy points ($0.627$ vs.\ $0.662$ ADWIN on \texttt{Ins\_Reocc\_Bal}; $0.578$ vs.\ $0.638$ on \texttt{Ins\_Abr\_Bal}) at $64.5$--$66.4\;\mu\text{s}$ per sample because uniform averaging across $33$ features dilutes localized shifts and fixed cooldowns miss rapid back-to-back shifts ($t = 38{,}682$ and $39{,}510$).
+Real streams also expose high-dimensional trade-offs: on \texttt{Ins\_Grad\_Bal}, only DDM attains non-zero $M_1$ ($0.071$); on $33$-feature \texttt{INSECTS}, \texttt{SGP} trades $1.8$--$6.0$ accuracy points ($0.627$ vs.\ $0.662$ ADWIN on \texttt{Ins\_Reocc\_Bal}; $0.578$ vs.\ $0.638$ on \texttt{Ins\_Abr\_Bal}) at $64.5$--$66.4\;\mu\text{s}$ per sample because uniform averaging across $33$ features dilutes localized shifts and fixed cooldowns miss rapid back-to-back shifts ($t = 38{,}682$ and $39{,}510$).
 
 \section{Conclusion and Future Work}
-We presented a Kafka--River benchmark and \texttt{CEP\_Pool}, a replay-free model pool using $O(1)$ global and class-conditional genes. Across four synthetic and four real-world \texttt{INSECTS} and \texttt{Elec2} streams under the $[0, 1]$ protocol~\cite{iovine2026benchmark}, \texttt{CEP\_Pool} achieves the lowest delay ($0.019$) and highest post-drift accuracy ($0.896$) on \texttt{Sine\_Reocc}, matches DDM on \texttt{Agrawal\_Abr}, ranks second on synthetic blocks ($2.200$, tied with DDM at $\text{CD} = 1.0488$), and attains the top $M_1$ ($0.109$) with $43.1\%$--$74.6\%$ fewer false alarms on real \texttt{INSECTS} streams. Future work targets three directions:
+We presented a Kafka--River benchmark and \texttt{SGP}, a replay-free model pool using $O(1)$ global and class-conditional genes. Across four synthetic and four real-world \texttt{INSECTS} and \texttt{Elec2} streams under the $[0, 1]$ protocol~\cite{iovine2026benchmark}, \texttt{SGP} achieves the lowest delay ($0.019$) and highest post-drift accuracy ($0.896$) on \texttt{Sine\_Reocc}, matches DDM on \texttt{Agrawal\_Abr}, ranks second on synthetic blocks ($2.200$, tied with DDM at $\text{CD} = 1.0488$), and attains the top $M_1$ ($0.109$) with $43.1\%$--$74.6\%$ fewer false alarms on real \texttt{INSECTS} streams. Future work targets three directions:
 \begin{itemize}
     \item Calibrating similarity and safety gates ($\theta_g$, $\tau_{\text{safe}}$, and $\tau_\mu$~\cite{zhan2026cep}) with convergence-aware cooldowns to curb stationary false alarms.
     \item Adding probe-error gating and feature-weighted gene selection to prevent dilution on $33$-feature real streams.
