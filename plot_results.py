@@ -786,6 +786,139 @@ def plot_real_world_summary(results_dir: Path, out_dir: Path) -> None:
     print(f"[OK] Saved {out_base}.png/.pdf")
 
 
+def plot_level2_analysis(results_dir: Path, out_dir: Path) -> None:
+    """Plot compact 3-panel Level 2 figure:
+    (a) Accuracy vs. Latency Pareto frontier (including ARF-10 ensemble) + live Kafka throughput callout
+    (b) Sensitivity to gene threshold theta_g
+    (c) Sensitivity to probe window W_p
+    """
+    ens_path = results_dir / "ensemble_summary.csv"
+    sens_path = results_dir / "sensitivity_summary.csv"
+    sum_path = results_dir / "summary.csv"
+    if not (ens_path.exists() and sens_path.exists() and sum_path.exists()):
+        print("[SKIP] Missing Level 2 CSVs for fig7_level2_analysis.")
+        return
+
+    df_sum = pd.read_csv(sum_path)
+    df_ens = pd.read_csv(ens_path)
+    df_sens = pd.read_csv(sens_path)
+
+    fig, axes = plt.subplots(1, 3, figsize=(10.4, 3.05))
+    for ax in axes:
+        _style_open_axes(ax)
+
+    # --- Panel (a): Post-Drift Accuracy vs Compute Latency Pareto on Sine_Reocc ---
+    ax0 = axes[0]
+    sr = df_sum[df_sum["dataset"] == "Sine_Reocc"].copy()
+    sr["us"] = sr["avg_latency_ms"] * 1000.0
+    sr_agg = sr.groupby("method")[["us", "post_drift_acc"]].mean()
+
+    arf_sr = df_ens[df_ens["dataset"] == "Sine_Reocc"]
+    arf_us = float(arf_sr["avg_latency_us"].mean())
+    arf_post = float(arf_sr["post_drift_acc"].mean())
+
+    pts = [
+        ("ADWIN", float(sr_agg.loc["ADWIN", "us"]), float(sr_agg.loc["ADWIN", "post_drift_acc"]), "#4C72B0", "o", (5, -11)),
+        ("PageHinkley", float(sr_agg.loc["PageHinkley", "us"]), float(sr_agg.loc["PageHinkley", "post_drift_acc"]), "#55A868", "s", (6, -3)),
+        ("DDM", float(sr_agg.loc["DDM", "us"]), float(sr_agg.loc["DDM", "post_drift_acc"]), "#DD8452", "^", (5, -11)),
+        ("SGP", float(sr_agg.loc["CEP_Pool", "us"]), float(sr_agg.loc["CEP_Pool", "post_drift_acc"]), "#C44E52", "*", (-11, 8)),
+        ("ARF-10", arf_us, arf_post, "#6A4C93", "D", (-20, 8)),
+    ]
+    for label, x_us, y_acc, col, mk, offset in pts:
+        ms = 140 if label == "SGP" else 58
+        ax0.scatter(x_us, y_acc, color=col, marker=mk, s=ms, edgecolors="white", linewidths=0.6, zorder=5)
+        ax0.annotate(
+            label,
+            (x_us, y_acc),
+            xytext=offset,
+            textcoords="offset points",
+            fontsize=8.6,
+            fontweight="bold" if label in ("SGP", "ARF-10") else "normal",
+            color=col,
+        )
+    # Dashed horizontal reference showing SGP matches ARF-10 at 7.4x lower latency
+    sgp_x = float(sr_agg.loc["CEP_Pool", "us"])
+    sgp_y = float(sr_agg.loc["CEP_Pool", "post_drift_acc"])
+    ax0.annotate(
+        "",
+        xy=(sgp_x * 1.15, sgp_y),
+        xytext=(arf_us * 0.88, arf_post),
+        arrowprops=dict(arrowstyle="<->", color="#555555", lw=1.0, ls="--"),
+    )
+    ax0.text(
+        math.sqrt(sgp_x * arf_us),
+        sgp_y - 0.0045,
+        f"{arf_us / sgp_x:.1f}x faster",
+        ha="center",
+        va="top",
+        fontsize=8.3,
+        style="italic",
+        color="#333333",
+    )
+    ax0.set_xscale("log")
+    ax0.set_xlim(3.2, 160)
+    ax0.set_ylim(0.805, 0.905)
+    ax0.set_xlabel(r"Compute Latency ($\mu$s/sample, log)")
+    ax0.set_ylabel("Post-Drift Accuracy")
+    ax0.set_title("(a) Pareto Frontier (Sine_Reocc)")
+
+    # --- Panel (b): Sensitivity to theta_g (dual y-axis for Sine_Reocc & Ins_Reocc) ---
+    ax1 = axes[1]
+    s_th = df_sens[df_sens["sweep"] == "theta_g"]
+    th_syn = s_th[s_th["dataset"] == "Sine_Reocc"].groupby("param_val")["M1"].mean().reset_index()
+    th_real = s_th[s_th["dataset"] == "Ins_Reocc_Bal"].groupby("param_val")["M1"].mean().reset_index()
+
+    l1 = ax1.plot(th_syn["param_val"], th_syn["M1"], marker="o", lw=1.9, color="#3B6998", label="Sine_Reocc (left)")
+    ax1.axvline(0.15, color="#C44E52", ls=":", lw=1.2, alpha=0.85)
+    ax1.set_xlabel(r"Gene Threshold $\theta_g$")
+    ax1.set_ylabel(r"Sine_Reocc $M_1$", color="#3B6998")
+    ax1.tick_params(axis="y", labelcolor="#3B6998")
+    ax1.set_ylim(0.55, 0.98)
+    ax1.set_xticks([0.06, 0.10, 0.15, 0.20, 0.30])
+    ax1.set_title(r"(b) Sensitivity to $\theta_g$ ($W_p=80$)")
+
+    ax1r = ax1.twinx()
+    ax1r.spines["top"].set_visible(False)
+    l2 = ax1r.plot(th_real["param_val"], th_real["M1"], marker="s", ls="--", lw=1.7, color="#C44E52", label="Ins_Reocc (right)")
+    ax1r.set_ylabel(r"Ins_Reocc $M_1$", color="#C44E52")
+    ax1r.tick_params(axis="y", labelcolor="#C44E52")
+    ax1r.set_ylim(0.05, 0.11)
+
+    # --- Panel (c): Sensitivity to probe window W_p ---
+    ax2 = axes[2]
+    s_wp = df_sens[df_sens["sweep"] == "probe_size"]
+    wp_syn = s_wp[s_wp["dataset"] == "Sine_Reocc"].groupby("param_val")["M1"].mean().reset_index()
+    wp_real = s_wp[s_wp["dataset"] == "Ins_Reocc_Bal"].groupby("param_val")["M1"].mean().reset_index()
+
+    ax2.plot(wp_syn["param_val"], wp_syn["M1"], marker="o", lw=1.9, color="#3B6998", label="Sine_Reocc (left)")
+    ax2.axvline(80, color="#C44E52", ls=":", lw=1.2, alpha=0.85)
+    ax2.set_xlabel(r"Probe Window $W_p$ (samples)")
+    ax2.set_ylabel(r"Sine_Reocc $M_1$", color="#3B6998")
+    ax2.tick_params(axis="y", labelcolor="#3B6998")
+    ax2.set_ylim(0.55, 0.98)
+    ax2.set_xticks([40, 80, 120, 160])
+    ax2.set_title(r"(c) Sensitivity to $W_p$ ($\theta_g=0.15$)")
+
+    ax2r = ax2.twinx()
+    ax2r.spines["top"].set_visible(False)
+    ax2r.plot(wp_real["param_val"], wp_real["M1"], marker="s", ls="--", lw=1.7, color="#C44E52", label="Ins_Reocc (right)")
+    ax2r.set_ylabel(r"Ins_Reocc $M_1$", color="#C44E52")
+    ax2r.tick_params(axis="y", labelcolor="#C44E52")
+    ax2r.set_ylim(0.05, 0.11)
+
+    # Shared legend for panels (b)-(c)
+    handles = l1 + l2
+    labels = [h.get_label() for h in handles]
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.68, 1.05), ncol=2, frameon=False, fontsize=8.8)
+
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    out_base = out_dir / "fig7_level2_analysis"
+    fig.savefig(f"{out_base}.png")
+    fig.savefig(f"{out_base}.pdf")
+    plt.close(fig)
+    print(f"[OK] Saved {out_base}.png/.pdf")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate IEEE tables and figures from results/.")
     parser.add_argument("--results-dir", type=str, default=str(RESULTS_DIR))
@@ -809,6 +942,7 @@ def main() -> None:
     plot_friedman_cd_diagram(df, out_dir)
     plot_ablation_and_delay(results_dir, out_dir)
     plot_real_world_summary(results_dir, out_dir)
+    plot_level2_analysis(results_dir, out_dir)
     print(f"\n[DONE] All tables & figures exported to: {out_dir}")
 
 

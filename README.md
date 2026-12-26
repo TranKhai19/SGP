@@ -31,7 +31,8 @@ This repository introduces **`SGP` (Statistical-Gene Pool)**, a replay-free mode
 ├── producer.py           # Kafka stream producer (synthetic + INSECTS/Elec2 real-world streams)
 ├── consumer.py           # Parallel Kafka -> River prequential evaluator with FIFO label delay
 ├── metrics.py            # Bounded [0, 1] drift metrics (M1, TDR, FAR, MTD_norm)
-├── run_benchmark.py      # End-to-end automated benchmark runner (synthetic, ablation, delay, real)
+├── run_benchmark.py      # Core Kafka benchmark runner (synthetic, ablation, delay, real-world)
+├── run_level2_benchmarks.py # Level 2 suite (ARF-10 Pareto, theta_g/W_p sensitivity, live Kafka e2e)
 ├── plot_results.py       # Generates publication-grade IEEE figures, tables, and Friedman stats
 ├── docker-compose.yml    # Single-node Apache Kafka (KRaft mode) broker setup
 ├── requirements.txt      # Python dependencies
@@ -94,7 +95,13 @@ python run_benchmark.py \
 
 ### Generate All Figures, Tables, and Statistical Tests
 
-To regenerate all IEEE figures (`fig1`–`fig6`), Markdown/LaTeX result tables, and Friedman--Nemenyi statistics from `results/`:
+To also run the Level 2 benchmarks (`ARF-10` ensemble Pareto, $\theta_g$/$W_p$ hyperparameter sensitivity, and live concurrent two-process Kafka end-to-end latency/throughput):
+
+```bash
+python run_level2_benchmarks.py
+```
+
+To regenerate all IEEE figures (`fig0`–`fig7`), Markdown/LaTeX result tables, and Friedman--Nemenyi statistics from `results/`:
 
 ```bash
 python plot_results.py
@@ -126,6 +133,11 @@ docker compose down
 ### Real-World Validation (`INSECTS` & `Elec2`, $202{,}296$ Samples)
 - **Top $M_1$ on all three `INSECTS` streams:** `SGP` ranks \#1 in $M_1$ on `Ins_Reocc_Bal` ($0.093$ vs.\ $0.057$ DDM, $0.053$ ADWIN, $0.035$ Page-Hinkley), `Ins_Abr_Bal` ($0.234$ vs.\ $0.233$ DDM), and `Ins_Grad_Bal` ($0.099$ vs.\ $0.071$ DDM).
 - **Alarm Stability:** Across all three `INSECTS` streams, `SGP` triggers the fewest false alarms ($34$ total vs.\ $51$ DDM, $75$ ADWIN, $114$ Page-Hinkley — a **$33.3\%$--$70.2\%$ reduction**). On `Elec2`, it cuts total alarms by **$30.0\%$** relative to DDM ($112$ vs.\ $160$) with $22$ pool reuses and $0.838$ accuracy.
+
+### Ensemble Pareto, Sensitivity & Live Kafka Telemetry
+- **Accuracy--Latency Pareto (`ARF-10`):** On `Sine_Reocc`, single-tree `SGP` matches `ARF-10`'s post-drift accuracy ($0.882$ vs.\ $0.882$) at **$7.4\times$ lower compute latency** ($12.9$ vs.\ $95.4\;\mu$s/sample); on `Agrawal_Abr`, it edges out `ARF-10` ($0.639$ vs.\ $0.635$) at **$4.5\times$ lower latency**.
+- **Live Concurrent Kafka Telemetry:** Running concurrent producer/consumer processes over `kafka-drift`, `SGP` sustains **$18{,}629$ events/s** ($p_{95} = 1.00$\,s) on `Sine_Reocc` and **$10{,}535$ events/s** ($p_{95} = 4.06$\,s) on `Elec2` — **$2.7\times$--$2.8\times$ higher throughput** and **$2.3\times$--$2.9\times$ lower $p_{95}$ queueing latency** than `ARF-10`.
+- **Hyperparameter Stability:** $M_1$ stays flat at $0.844$ on `Sine_Reocc` across $\theta_g \in [0.06, 0.30]$ and $W_p \in [40, 120]$, while defaults ($\theta_g = 0.15, W_p = 80$) peak on real-world `Ins_Reocc_Bal` ($M_1 = 0.093$).
 
 ## Compiling the Paper
 

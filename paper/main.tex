@@ -25,28 +25,30 @@
     urlcolor=blue
 }
 
-% Clean dash lists (IEEE-safe: preserves 10pt body font and margins)
-\setlist[itemize]{label=--, leftmargin=*, itemsep=1.5pt, parsep=0pt, topsep=3pt}
+% Compact dash lists (IEEE-safe: preserves 10pt body font and margins)
+\setlist[itemize]{label=--, leftmargin=*, nosep, topsep=2pt}
 
 % Bold section and subsection headings
 \makeatletter
-\def\section{\@startsection{section}{1}{\z@}{1.5ex plus 1ex minus 0.4ex}%
-{0.7ex plus 0.6ex minus 0ex}{\normalfont\normalsize\bfseries\centering}}%
-\def\subsection{\@startsection{subsection}{2}{\z@}{1.3ex plus 0.8ex minus 0.4ex}%
-{0.45ex plus 0.4ex minus 0ex}{\normalfont\normalsize\bfseries\itshape}}%
+\def\section{\@startsection{section}{1}{\z@}{1.3ex plus 1ex minus 0.4ex}%
+{0.55ex plus 0.6ex minus 0ex}{\normalfont\normalsize\bfseries\centering}}%
+\def\subsection{\@startsection{subsection}{2}{\z@}{1.15ex plus 0.8ex minus 0.4ex}%
+{0.35ex plus 0.4ex minus 0ex}{\normalfont\normalsize\bfseries\itshape}}%
 \makeatother
 
 % Balanced IEEE-safe float spacing
-\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
-\setlength{\dbltextfloatsep}{10pt plus 2pt minus 2pt}
-\setlength{\floatsep}{7pt plus 2pt minus 2pt}
-\setlength{\abovecaptionskip}{4pt}
-\setlength{\belowcaptionskip}{2pt}
-\renewcommand{\topfraction}{0.90}
-\renewcommand{\dbltopfraction}{0.90}
-\renewcommand{\textfraction}{0.08}
-\renewcommand{\floatpagefraction}{0.80}
-\renewcommand{\dblfloatpagefraction}{0.80}
+\setlength{\textfloatsep}{6pt plus 1.5pt minus 1.5pt}
+\setlength{\dbltextfloatsep}{7pt plus 1.5pt minus 1.5pt}
+\setlength{\floatsep}{5pt plus 1.5pt minus 1.5pt}
+\setlength{\dblfloatsep}{5pt plus 1.5pt minus 1.5pt}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{1.5pt}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\dbltopfraction}{0.92}
+\setcounter{dbltopnumber}{2}
+\renewcommand{\textfraction}{0.06}
+\renewcommand{\floatpagefraction}{0.82}
+\renewcommand{\dblfloatpagefraction}{0.82}
 
 \begin{document}
 
@@ -62,7 +64,7 @@ Email: \{tranduykhai, voducluat\}@dtu.edu.vn}
 
 \begin{abstract}
 \normalfont
-Online classifiers behind brokers such as Apache Kafka face two bottlenecks: reset-on-drift detectors discard useful models when prior regimes recur, and delayed labels blind supervised triggers across transitions. We present a reproducible Kafka--River benchmark supporting delayed feedback ($d \in \{0, 50, 200, 500\}$) and Statistical-Gene Pool (\texttt{SGP}), a replay-free model pool adapted from Continuous Evolution Pool (CEP). \texttt{SGP} fingerprints concepts via $O(1)$ marginal and class-conditional statistical genes, verifies archived candidates through a two-stage gene-distance and probe-error safety gate ($\theta_g = 0.15, \tau_{\text{safe}} = 0.95$) with asymmetric detector reset, and bounds memory via least-recently-used eviction. Across four synthetic streams (five seeds) and four real-world \texttt{INSECTS} and \texttt{Elec2} streams ($202{,}296$ real samples) under the $[0, 1]$ protocol of Iovine et al. (2026), \texttt{SGP} achieves top $M_1$ ($0.844$), top accuracy ($0.946$), and top post-drift accuracy ($0.882$ vs.\ $0.870$ for DDM) on \texttt{Sine\_Reocc}, ties DDM for rank \#1 overall ($1.600$, significantly beating ADWIN's $3.075$ and Page-Hinkley's $3.725$, $\text{CD} = 1.0488$), and attains the highest $M_1$ with $33.3\%$--$70.2\%$ fewer false alarms across all three real \texttt{INSECTS} benchmarks.
+Online classifiers behind brokers such as Apache Kafka face two bottlenecks: reset-on-drift detectors discard useful models when prior regimes recur, and delayed labels blind supervised triggers across transitions. We present a reproducible Kafka--River benchmark supporting delayed feedback ($d \in \{0, 50, 200, 500\}$) and Statistical-Gene Pool (\texttt{SGP}), a replay-free model pool adapted from Continuous Evolution Pool (CEP). \texttt{SGP} fingerprints concepts via $O(1)$ marginal and class-conditional statistical genes, verifies archived candidates through a two-stage gene-distance and probe-error safety gate ($\theta_g = 0.15, \tau_{\text{safe}} = 0.95$) with asymmetric detector reset, and bounds memory via least-recently-used eviction. Across four synthetic streams (five seeds) and four real-world \texttt{INSECTS} and \texttt{Elec2} streams ($202{,}296$ real samples) under the $[0, 1]$ protocol of Iovine et al. (2026), \texttt{SGP} matches DDM's top $M_1$ ($0.844$) while achieving top accuracy ($0.946$) and post-drift accuracy ($0.882$) on \texttt{Sine\_Reocc}, ties for rank \#1 ($1.600$, significantly beating ADWIN and Page-Hinkley), leads $M_1$ across all three \texttt{INSECTS} streams with $33.3\%$--$70.2\%$ fewer false alarms, and matches a $10$-tree Adaptive Random Forest's post-drift recovery on \texttt{Sine\_Reocc} at $7.4\times$ lower compute latency and $2.7\times$--$2.8\times$ higher live Kafka throughput.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -78,12 +80,12 @@ Without buffering raw examples, we ask: \emph{can $O(1)$ statistical genes retri
 \begin{itemize}
     \item A reproducible Apache Kafka and River~\cite{montiel2021river} pipeline sharing \texttt{HoeffdingTreeClassifier}, supporting parallel prequential runs, label delay ($d \in \{0, 50, 200, 500\}$), and latency profiling ($\mu$s/sample).
     \item Statistical-Gene Pool (\texttt{SGP}), a replay-free pool combining $O(1)$ global ($P(X)$) and local class-conditional ($P(X \mid Y)$, $P(Y)$) genes, a probe-error safety gate, asymmetric detector reset, and least-recently-used (LRU) eviction.
-    \item An empirical evaluation across synthetic streams, Friedman--Nemenyi tests, ablations, delayed feedback, and real-world \texttt{INSECTS} and \texttt{Elec2} streams, with candid failure analyses.
+    \item An empirical evaluation across synthetic streams, Friedman--Nemenyi tests, ablations, delayed feedback, real-world \texttt{INSECTS} and \texttt{Elec2} streams, hyperparameter sensitivity, a $10$-tree Adaptive Random Forest baseline, and live Kafka throughput telemetry.
 \end{itemize}
 
 \begin{figure}[!t]
     \centering
-    \includegraphics[width=0.90\columnwidth]{fig0_pipeline}
+    \includegraphics[width=0.84\columnwidth]{fig0_pipeline}
     \caption{Closed-loop Kafka--River and Statistical-Gene Pool (\texttt{SGP}) workflow, cycling from delayed Kafka ingestion ($d$) through detection, gene-based pool adaptation, and bounded $[0, 1]$ evaluation.}
     \label{fig:pipeline}
 \end{figure}
@@ -95,7 +97,7 @@ Without buffering raw examples, we ask: \emph{can $O(1)$ statistical genes retri
 \caption{Main Synthetic Benchmark Comparison Across Five Seeds (Mean $\pm$ Std). Best Mean Values per Dataset Are in \textbf{Bold}.}
 \label{tab:main_results}
 \footnotesize
-\renewcommand{\arraystretch}{0.96}
+\renewcommand{\arraystretch}{0.90}
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{llccccccc}
 \toprule
@@ -144,25 +146,25 @@ For delayed labels, DT-GOL~\cite{wang2026dtgol} uses dual-track geometric update
 
 \begin{figure*}[!t]
     \centering
-    \begin{minipage}[b]{0.42\textwidth}
+    \begin{minipage}[b]{0.38\textwidth}
         \centering
         \includegraphics[width=\linewidth]{fig1_error_rate_Agrawal_Abr}\par\vspace{1pt}
         {\scriptsize (a) \texttt{Agrawal\_Abr}}
     \end{minipage}
     \hspace{10pt}
-    \begin{minipage}[b]{0.42\textwidth}
+    \begin{minipage}[b]{0.38\textwidth}
         \centering
         \includegraphics[width=\linewidth]{fig1_error_rate_SEA_Abr}\par\vspace{1pt}
         {\scriptsize (b) \texttt{SEA\_Abr}}
     \end{minipage}
-    \\[4pt]
-    \begin{minipage}[b]{0.42\textwidth}
+    \\[3pt]
+    \begin{minipage}[b]{0.38\textwidth}
         \centering
         \includegraphics[width=\linewidth]{fig1_error_rate_SEA_Grad}\par\vspace{1pt}
         {\scriptsize (c) \texttt{SEA\_Grad}}
     \end{minipage}
     \hspace{10pt}
-    \begin{minipage}[b]{0.42\textwidth}
+    \begin{minipage}[b]{0.38\textwidth}
         \centering
         \includegraphics[width=\linewidth]{fig1_error_rate_Sine_Reocc}\par\vspace{1pt}
         {\scriptsize (d) \texttt{Sine\_Reocc}}
@@ -238,13 +240,13 @@ As shown in Step~3 of Fig.~\ref{fig:pipeline} and Algorithm~\ref{alg:sgp}, \text
 
 \begin{figure*}[!t]
     \centering
-    \begin{minipage}[b]{0.45\textwidth}
+    \begin{minipage}[b]{0.43\textwidth}
         \centering
         \includegraphics[width=\linewidth]{fig2_m1_heatmap}\par\vspace{1pt}
         {\scriptsize (a) Mean $M_1$ Heatmap (Hardest to Easiest)}
     \end{minipage}
     \hfill
-    \begin{minipage}[b]{0.49\textwidth}
+    \begin{minipage}[b]{0.47\textwidth}
         \centering
         \includegraphics[width=\linewidth]{fig3_cd_diagram}\par\vspace{1pt}
         {\scriptsize (b) Friedman--Nemenyi CD Diagram ($N = 20, \alpha = 0.05$)}
@@ -263,7 +265,7 @@ We stream four synthetic River~\cite{montiel2021river} benchmarks via Kafka ($10
 Ablations ($3$ seeds, $K_{\max} = 2$) use \texttt{Sine\_Multi} ($24{,}000$ samples, five drifts cycling four Sine functions) and extended \texttt{SEA\_Abr} ($20{,}000$ samples, four drifts). Delayed feedback sweeps $d \in \{0, 50, 200, 500\}$ on \texttt{Sine\_Reocc} across all $5$ seeds. Real-world validation streams $202{,}296$ samples over Kafka: three $33$-feature, $6$-class \texttt{INSECTS} variants with official drift timestamps (\texttt{Ins\_Abr\_Bal}: $52{,}848$ samples, $5$ drifts; \texttt{Ins\_Grad\_Bal}: $24{,}150$ samples, $1$ drift; \texttt{Ins\_Reocc\_Bal}: $79{,}986$ samples, $2$ recurring transitions) and \texttt{Elec2} ($45{,}312$ samples, $8$ features, unlabeled seasonal pricing)~\cite{montiel2021river, lukats2025unsupervised}.
 
 \subsection{Baselines and Hyperparameter Configuration}
-All runs use Python 3.11 and River's default \texttt{HoeffdingTreeClassifier}~\cite{montiel2021river}. Reset baselines use River's ADWIN ($\delta = 0.002$), DDM (warning $2.0$, drift $3.0$, min $30$ instances), and Page-Hinkley ($\delta = 0.005$, $\lambda = 50$, $\alpha = 0.9999$). \texttt{SGP} uses DDM internally with $K_{\max} = 5$, $W_p = 80$, $\theta_g = 0.15$, $\tau_{\text{safe}} = 0.95$, and $N_{\min} = 300$.
+All runs use Python 3.11 and River's default \texttt{HoeffdingTreeClassifier}~\cite{montiel2021river}. Single-tree baselines use River's ADWIN ($\delta = 0.002$), DDM (warning $2.0$, drift $3.0$, min $30$ instances), and Page-Hinkley ($\delta = 0.005$, $\lambda = 50$, $\alpha = 0.9999$). For accuracy--latency Pareto profiling, we also evaluate River's Adaptive Random Forest ensemble (\texttt{ARF-10}, $10$ trees with background learners)~\cite{montiel2021river}. \texttt{SGP} uses DDM internally with $K_{\max} = 5$, $W_p = 80$, $\theta_g = 0.15$, $\tau_{\text{safe}} = 0.95$, and $N_{\min} = 300$.
 
 \subsection{Bounded Evaluation Metrics and Statistical Testing}
 Following Iovine et al.~\cite{iovine2026benchmark}, each ground-truth drift $t_j^*$ defines a finite window $[t_j^*, t_j^* + D_{\max}]$ ($D_{\max} = 1000$). The first alarm inside a window is a True Detection ($N_{\text{TD}}$) with delay $\Delta_j$; later alarms inside that window are Repeated Alarms ($N_{\text{Rep}}$); alarms outside all windows are False Alarms ($N_{\text{FA}}$). Over $N_D$ drifts, bounded $[0, 1]$ metrics are defined in~(\ref{eq:tdr_far})--(\ref{eq:m1}):
@@ -278,12 +280,12 @@ setting $\text{MTD}_{\text{norm}} = 1.0$ and $M_1 = 0.0$ if $N_{\text{TD}} = 0$.
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.86\textwidth]{fig4_ablation}
+    \includegraphics[width=0.76\textwidth]{fig4_ablation}
     \caption{Component ablation on \texttt{Sine\_Multi} ($24{,}000$ samples, $4$ recurring concepts) and extended \texttt{SEA\_Abr} ($20{,}000$ samples) over $3$ seeds ($K_{\max} = 2$).}
     \label{fig:ablation}
 \end{figure*}
 
-Results address five research questions: synthetic trade-offs (RQ1), ranking (RQ2), ablations (RQ3), delayed feedback (RQ4), and real-world \texttt{INSECTS} and \texttt{Elec2} streams (RQ5).
+Results address six research questions: synthetic performance (RQ1), ranking (RQ2), ablations (RQ3), delayed feedback (RQ4), real-world \texttt{INSECTS} and \texttt{Elec2} streams (RQ5), and ensemble Pareto, hyperparameter sensitivity, and live Kafka telemetry (RQ6).
 
 \subsection{RQ1: Recurring vs.\ Non-Recurring Performance}
 Table~\ref{tab:main_results} reports five-seed synthetic results and Fig.~\ref{fig:error_timelines} plots zoomed rolling errors for seed $42$:
@@ -295,7 +297,7 @@ Table~\ref{tab:main_results} reports five-seed synthetic results and Fig.~\ref{f
 
 \begin{figure}[!t]
     \centering
-    \includegraphics[width=0.94\columnwidth]{fig5_delay_robustness}
+    \includegraphics[width=0.88\columnwidth]{fig5_delay_robustness}
     \caption{Delayed feedback sweep ($d \in \{0, 50, 200, 500\}$) on \texttt{Sine\_Reocc} showing mean $M_1$ (left) and accuracy (right) over five seeds.}
     \label{fig:delay}
 \end{figure}
@@ -305,9 +307,16 @@ Fig.~\ref{fig:heatmap_cd} summarizes $M_1$ across $N = 20$ blocks ($k = 4$). The
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.88\textwidth]{fig6_real_world}
+    \includegraphics[width=0.80\textwidth]{fig6_real_world}
     \caption{Real-world validation on \texttt{INSECTS} (\texttt{Ins\_Abr}, \texttt{Ins\_Grad}, \texttt{Ins\_Reocc}) and \texttt{Elec2} (* denotes unlabeled seasonal stream): (a) $M_1$ score on \texttt{INSECTS}; (b) false/spurious alarms; (c) smoothed rolling error ($w = 2000$) on \texttt{Ins\_Reocc}.}
     \label{fig:real_world}
+\end{figure*}
+
+\begin{figure*}[!t]
+    \centering
+    \includegraphics[width=0.80\textwidth]{fig7_level2_analysis}
+    \caption{Pareto efficiency and sensitivity analysis: (a) post-drift accuracy vs.\ compute latency on \texttt{Sine\_Reocc} comparing \texttt{SGP} against reset baselines and \texttt{ARF-10}; (b) $M_1$ sensitivity to $\theta_g$ ($W_p = 80$); (c) $M_1$ sensitivity to $W_p$ ($\theta_g = 0.15$).}
+    \label{fig:pareto_sens}
 \end{figure*}
 
 \subsection{RQ3: Component Ablation (Safety Gate, Genes, and LRU)}
@@ -325,12 +334,16 @@ Fig.~\ref{fig:real_world} evaluates all four methods without per-dataset tuning 
 
 Real $33$-feature streams still exhibit a slight accuracy--stability trade-off: \texttt{SGP} matches DDM on \texttt{Ins\_Grad\_Bal} ($0.656$ vs.\ $0.657$) and surpasses DDM's post-drift accuracy on \texttt{Ins\_Reocc\_Bal} ($0.597$ vs.\ $0.582$) and \texttt{Ins\_Abr\_Bal} ($0.454$ vs.\ $0.430$), but trails ADWIN's overall accuracy by $3.0$--$3.7$ points ($0.632$ vs.\ $0.662$ on \texttt{Ins\_Reocc\_Bal}; $0.601$ vs.\ $0.638$ on \texttt{Ins\_Abr\_Bal}) at $70.8$--$83.8\;\mu$s/sample due to $33$-feature gene updates and $80$-sample probing.
 
+\subsection{RQ6: Ensemble Pareto, Sensitivity, and Live Kafka Telemetry}
+Fig.~\ref{fig:pareto_sens}(a) benchmarks \texttt{SGP} against River's $10$-tree \texttt{ARF-10} ensemble across five seeds. On \texttt{Sine\_Reocc}, single-tree \texttt{SGP} matches \texttt{ARF-10}'s exact post-drift accuracy ($0.882 \pm 0.008$ vs.\ $0.882 \pm 0.005$) at $7.4\times$ lower compute latency ($12.9$ vs.\ $95.4\;\mu$s/sample); on \texttt{Agrawal\_Abr}, it slightly exceeds \texttt{ARF-10}'s post-drift accuracy ($0.639$ vs.\ $0.635$) at $4.5\times$ lower latency ($29.8$ vs.\ $133.1\;\mu$s/sample). While \texttt{ARF-10} raises overall accuracy via bagging ($0.960$--$0.969$ synthetic; $0.883$ \texttt{Elec2}; $0.775$ \texttt{Ins\_Reocc\_Bal}), it emits no explicit drift alarms for $[0, 1]$ auditing and bottlenecks live brokers: in concurrent two-process Kafka streaming, \texttt{SGP} sustains $18{,}629$ events/s ($p_{95} = 1.00$\,s) on \texttt{Sine\_Reocc} and $10{,}535$ events/s ($p_{95} = 4.06$\,s) on \texttt{Elec2}, delivering $2.7\times$--$2.8\times$ higher throughput and $2.3\times$--$2.9\times$ lower $p_{95}$ queueing latency than \texttt{ARF-10} ($6{,}889$ and $3{,}727$ events/s; $p_{95} = 2.31$\,s and $11.63$\,s).
+
+Fig.~\ref{fig:pareto_sens}(b)--(c) confirms broad hyperparameter stability: on \texttt{Sine\_Reocc}, $M_1$ stays flat at $0.844$ across $\theta_g \in [0.06, 0.30]$ and $W_p \in [40, 120]$ because the safety gate absorbs permissive thresholds, dropping only at $W_p = 160$ ($0.714$). On real \texttt{Ins\_Reocc\_Bal}, our defaults ($\theta_g = 0.15, W_p = 80$) sit at the empirical optimum ($M_1 = 0.093$, post-drift accuracy $0.597$).
+
 \section{Conclusion and Future Work}
-We presented a Kafka--River benchmark and \texttt{SGP}, a replay-free model pool combining $O(1)$ global and class-conditional genes, a probe-error safety gate, and asymmetric detector reset. Across four synthetic and four real-world \texttt{INSECTS} and \texttt{Elec2} streams under the $[0, 1]$ protocol~\cite{iovine2026benchmark}, \texttt{SGP} matches DDM's top $M_1$ across every synthetic stream ($0.844$ on \texttt{Sine\_Reocc}) while achieving higher overall ($0.946$) and post-drift ($0.882$) accuracy, ties for rank \#1 overall ($1.600$, significantly outperforming ADWIN and Page-Hinkley at $\text{CD} = 1.0488$), and leads all baselines in $M_1$ with $33.3\%$--$70.2\%$ fewer false alarms across all three real \texttt{INSECTS} streams. Future work targets three directions:
+We presented a Kafka--River benchmark and \texttt{SGP}, a replay-free model pool combining $O(1)$ global and class-conditional genes, a probe-error safety gate, and asymmetric detector reset. Across four synthetic and four real-world \texttt{INSECTS} and \texttt{Elec2} streams under the $[0, 1]$ protocol~\cite{iovine2026benchmark}, \texttt{SGP} matches DDM's top $M_1$ across every synthetic stream ($0.844$ on \texttt{Sine\_Reocc}) with higher overall ($0.946$) and post-drift ($0.882$) accuracy, ties for rank \#1 ($1.600$, significantly beating ADWIN and Page-Hinkley), leads $M_1$ across all three \texttt{INSECTS} streams with $33.3\%$--$70.2\%$ fewer false alarms, and matches \texttt{ARF-10}'s post-drift recovery on \texttt{Sine\_Reocc} at $7.4\times$ lower compute latency and $2.7\times$--$2.8\times$ higher live Kafka throughput. Future work targets two directions:
 \begin{itemize}
-    \item Comparing against heavier streaming ensembles (e.g., Adaptive Random Forest) to quantify the accuracy--latency Pareto frontier in production Kafka deployments.
-    \item Introducing top-$k$ discriminative feature weighting and adaptive probe horizons ($W_p$) to accelerate high-dimensional ($33$-feature) real-world adaptation.
-    \item Pairing supervised triggers with unsupervised $P(X)$ monitors~\cite{lukats2025unsupervised} and delay-aware updates~\cite{wang2026dtgol} for severe latency ($d \ge 200$).
+    \item Introducing top-$k$ discriminative feature weighting and adaptive probe horizons ($W_p$) to curb gene overhead on high-dimensional ($33$-feature) real streams.
+    \item Pairing supervised triggers with unsupervised $P(X)$ monitors~\cite{lukats2025unsupervised} and delay-aware updates~\cite{wang2026dtgol} under severe label latency ($d \ge 200$).
 \end{itemize}
 
 % Balanced automatically across the final two columns via flushend (no \FloatBarrier gap)
