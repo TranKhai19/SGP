@@ -1,0 +1,9 @@
+Friedman Test on M1 (N=20 dataset-seed blocks, k=4 methods)
+Chi2 = 29.5131, p-value = 0.000002
+Nemenyi Critical Difference (alpha=0.05): CD = 1.0488
+Average Ranks (lower is better):
+method
+DDM            1.450
+CEP_Pool       2.200
+ADWIN          2.825
+PageHinkley    3.525

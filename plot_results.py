@@ -1,0 +1,720 @@
+"""Generate IEEE-ready tables, figures, and Friedman-Nemenyi statistical tests.
+
+Reads CSV files from results/ and writes clean, publication-grade outputs to results/figures/:
+1. table_main.md & table_main.tex      : Synthetic benchmark table (mean +- std, best bolded)
+2. table_real.md & table_real.tex      : Real-world benchmark table (INSECTS + Elec2)
+3. fig1_error_rate_<dataset>.png/.pdf  : Zoomed rolling error rate (skips t<100 warm-up spike)
+4. fig2_m1_heatmap.png/.pdf            : Clean M1 heatmap (no leaked gridlines)
+5. fig3_cd_diagram.png/.pdf            : Friedman-Nemenyi Critical Difference diagram
+6. fig4_ablation.png/.pdf              : Ablation bar chart (non-negative error bars, 1 shared legend)
+7. fig5_delay_robustness.png/.pdf      : Delayed feedback curves (1 shared legend, 1-col legible font)
+8. fig6_real_world.png/.pdf            : Real-world INSECTS + Elec2 summary & error trajectory
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import seaborn as sns
+from scipy import stats
+
+BASE_DIR = Path(__file__).resolve().parent
+RESULTS_DIR = BASE_DIR / "results"
+FIG_DIR = RESULTS_DIR / "figures"
+
+# Studentized range critical values q_alpha / sqrt(2) for Nemenyi test at alpha=0.05
+# Indexed by number of classifiers k = 2..10 (Demsar, 2006)
+NEMENYI_Q_005 = {
+    2: 1.960,
+    3: 2.343,
+    4: 2.569,
+    5: 2.728,
+    6: 2.850,
+    7: 2.949,
+    8: 3.031,
+    9: 3.102,
+    10: 3.164,
+}
+
+METHOD_ORDER = ["ADWIN", "DDM", "PageHinkley", "CEP_Pool"]
+PALETTE = {
+    "ADWIN": "#4C72B0",
+    "DDM": "#DD8452",
+    "PageHinkley": "#55A868",
+    "CEP_Pool": "#C44E52",
+}
+
+
+def setup_ieee_style() -> None:
+    plt.rcParams.update(
+        {
+            "font.family": "serif",
+            "font.serif": ["DejaVu Serif", "Times New Roman", "Times"],
+            "mathtext.fontset": "cm",
+            "font.size": 10,
+            "axes.titlesize": 10.5,
+            "axes.labelsize": 10,
+            "xtick.labelsize": 9,
+            "ytick.labelsize": 9,
+            "legend.fontsize": 8.8,
+            "figure.dpi": 300,
+            "savefig.bbox": "tight",
+            "axes.spines.top": False,
+            "axes.spines.right": False,
+            "axes.grid": True,
+            "grid.alpha": 0.25,
+            "grid.linestyle": "--",
+        }
+    )
+
+
+def _style_open_axes(ax: plt.Axes) -> None:
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.grid(True, alpha=0.25, linestyle="--")
+    ax.set_axisbelow(True)
+
+
+def generate_main_tables(df: pd.DataFrame, out_dir: Path) -> None:
+    """Export Markdown and IEEE LaTeX main comparison tables (mean +- std)."""
+    df = df.copy()
+    df["avg_latency_us"] = df["avg_latency_ms"] * 1000.0
+    metrics = ["M1", "TDR", "FAR", "MTD_norm", "accuracy", "post_drift_acc", "avg_latency_us"]
+    lower_is_better = {"FAR", "MTD_norm", "avg_latency_us"}
+
+    grouped = df.groupby(["dataset", "method"])[metrics].agg(["mean", "std"]).reset_index()
+    datasets = sorted(df["dataset"].unique())
+    methods = [m for m in METHOD_ORDER if m in df["method"].unique()]
+
+    md_lines = [
+        "# Main Benchmark Results (Mean ± Std)",
+        "",
+        "| Dataset | Method | M1 ↑ | TDR ↑ | FAR ↓ | MTD_norm ↓ | Acc ↑ | Post-Drift Acc ↑ | µs/sample ↓ |",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+
+    tex_lines = [
+        r"\begin{table*}[!t]",
+        r"\centering",
+        r"\caption{Main Benchmark Comparison Across Five Seeds (Mean $\pm$ Std). Best Mean Values per Dataset Are in \textbf{Bold}.}",
+        r"\label{tab:main_results}",
+        r"\footnotesize",
+        r"\renewcommand{\arraystretch}{0.92}",
+        r"\setlength{\tabcolsep}{4pt}",
+        r"\begin{tabular}{llccccccc}",
+        r"\toprule",
+        r"Dataset & Method & $M_1 \uparrow$ & $\text{TDR} \uparrow$ & $\text{FAR} \downarrow$ & $\text{MTD}_{\text{norm}} \downarrow$ & Acc $\uparrow$ & Post-Drift Acc $\uparrow$ & $\mu$s/sample $\downarrow$ \\",
+        r"\midrule",
+    ]
+
+    for ds_idx, ds in enumerate(datasets):
+        sub = grouped[grouped["dataset"] == ds]
+        best_vals: dict[str, float] = {}
+        for m in metrics:
+            col_means = sub[(m, "mean")]
+            best_vals[m] = float(col_means.min() if m in lower_is_better else col_means.max())
+
+        for m_idx, method in enumerate(methods):
+            row = sub[sub["method"] == method]
+            if row.empty:
+                continue
+            md_cells = [ds if m_idx == 0 else "", method]
+            tex_cells = [
+                f"\\multirow{{{len(methods)}}}{{*}}{{\\texttt{{{ds.replace('_', r'\_')}}}}}"
+                if m_idx == 0
+                else "",
+                f"\\texttt{{{method.replace('_', r'\_')}}}" if method == "CEP_Pool" else method,
+            ]
+
+            for metric in metrics:
+                mean_v = float(row[(metric, "mean")].iloc[0])
+                std_v = float(row[(metric, "std")].iloc[0])
+                if math.isnan(std_v):
+                    std_v = 0.0
+                fmt = "{:.1f}" if metric == "avg_latency_us" else "{:.3f}"
+                s_md = f"{fmt.format(mean_v)} ± {fmt.format(std_v)}"
+                s_tex = f"{fmt.format(mean_v)} $\\pm$ {fmt.format(std_v)}"
+
+                is_best = abs(mean_v - best_vals[metric]) < 1e-6
+                md_cells.append(f"**{s_md}**" if is_best else s_md)
+                tex_cells.append(f"\\textbf{{{s_tex}}}" if is_best else s_tex)
+
+            md_lines.append("| " + " | ".join(md_cells) + " |")
+            tex_lines.append(" & ".join(tex_cells) + r" \\")
+
+        if ds_idx < len(datasets) - 1:
+            tex_lines.append(r"\midrule")
+
+    tex_lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table*}"])
+
+    (out_dir / "table_main.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")
+    (out_dir / "table_main.tex").write_text("\n".join(tex_lines) + "\n", encoding="utf-8")
+    print(f"[OK] Saved {out_dir / 'table_main.md'} and table_main.tex")
+
+
+def generate_real_tables(real_path: Path, out_dir: Path) -> None:
+    """Export Markdown and IEEE LaTeX tables for real-world benchmarks (INSECTS + Elec2)."""
+    if not real_path.exists():
+        print("[SKIP] No real_summary.csv found for real-world tables.")
+        return
+
+    df = pd.read_csv(real_path)
+    df["avg_latency_us"] = df["avg_latency_ms"] * 1000.0
+    ds_order = [d for d in ["Ins_Reocc_Bal", "Ins_Abr_Bal", "Ins_Grad_Bal", "Elec2"] if d in df["dataset"].unique()]
+    methods = [m for m in METHOD_ORDER if m in df["method"].unique()]
+
+    md_lines = [
+        "# Real-World Benchmark Results (INSECTS & Elec2 over Apache Kafka)",
+        "",
+        "| Dataset | Method | M1 ↑ | TDR ↑ | FAR ↓ | False Alarms ↓ | Acc ↑ | Post-Drift Acc ↑ | Reuses / Pool | µs/sample ↓ |",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    tex_lines = [
+        r"\begin{table*}[!t]",
+        r"\centering",
+        r"\caption{Real-World Streaming Benchmark Results (INSECTS and Elec2 over Apache Kafka). \texttt{Elec2} Has No Ground-Truth Drift Timestamps (``--''). Best Values per Dataset Are in \textbf{Bold}.}",
+        r"\label{tab:real_results}",
+        r"\footnotesize",
+        r"\renewcommand{\arraystretch}{0.92}",
+        r"\setlength{\tabcolsep}{4pt}",
+        r"\begin{tabular}{llcccccccc}",
+        r"\toprule",
+        r"Dataset & Method & $M_1 \uparrow$ & $\text{TDR} \uparrow$ & $\text{FAR} \downarrow$ & False Alarms $\downarrow$ & Acc $\uparrow$ & Post-Acc $\uparrow$ & Reuses/Pool & $\mu$s/samp $\downarrow$ \\",
+        r"\midrule",
+    ]
+
+    for ds_idx, ds in enumerate(ds_order):
+        sub = df[df["dataset"] == ds]
+        no_gt = ds == "Elec2"
+        best_m1 = float(sub["M1"].max())
+        best_tdr = float(sub["TDR"].max())
+        best_far = float(sub["FAR"].min())
+        best_false = int(sub["false"].min())
+        best_acc = float(sub["accuracy"].max())
+        best_post = float(sub["post_drift_acc"].max())
+        best_lat = float(sub["avg_latency_us"].min())
+
+        for m_idx, method in enumerate(methods):
+            r = sub[sub["method"] == method]
+            if r.empty:
+                continue
+            r = r.iloc[0]
+            m1_s = "--" if no_gt else (f"**{r['M1']:.4f}**" if abs(r["M1"] - best_m1) < 1e-6 else f"{r['M1']:.4f}")
+            tdr_s = "--" if no_gt else (f"**{r['TDR']:.3f}**" if abs(r["TDR"] - best_tdr) < 1e-6 else f"{r['TDR']:.3f}")
+            far_s = "--" if no_gt else (f"**{r['FAR']:.3f}**" if abs(r["FAR"] - best_far) < 1e-6 else f"{r['FAR']:.3f}")
+            f_cnt = int(r["false"])
+            f_s = f"**{f_cnt}**" if f_cnt == best_false else f"{f_cnt}"
+            acc_s = f"**{r['accuracy']:.4f}**" if abs(r["accuracy"] - best_acc) < 1e-6 else f"{r['accuracy']:.4f}"
+            post_s = "--" if no_gt else (f"**{r['post_drift_acc']:.4f}**" if abs(r["post_drift_acc"] - best_post) < 1e-6 else f"{r['post_drift_acc']:.4f}")
+            reuse_s = f"{int(r['pool_reuses'])} / {int(r['pool_size'])}"
+            lat_s = f"**{r['avg_latency_us']:.1f}**" if abs(r["avg_latency_us"] - best_lat) < 1e-6 else f"{r['avg_latency_us']:.1f}"
+
+            md_lines.append(
+                "| "
+                + " | ".join([ds if m_idx == 0 else "", method, m1_s, tdr_s, far_s, f_s, acc_s, post_s, reuse_s, lat_s])
+                + " |"
+            )
+
+            def _to_tex(val: str) -> str:
+                if val.startswith("**") and val.endswith("**"):
+                    return f"\\textbf{{{val[2:-2]}}}"
+                return val
+
+            tex_cells = [
+                f"\\multirow{{{len(methods)}}}{{*}}{{\\texttt{{{ds.replace('_', r'\_')}}}}}" if m_idx == 0 else "",
+                f"\\texttt{{{method.replace('_', r'\_')}}}" if method == "CEP_Pool" else method,
+                _to_tex(m1_s),
+                _to_tex(tdr_s),
+                _to_tex(far_s),
+                _to_tex(f_s),
+                _to_tex(acc_s),
+                _to_tex(post_s),
+                reuse_s.replace(" / ", "/"),
+                _to_tex(lat_s),
+            ]
+            tex_lines.append(" & ".join(tex_cells) + r" \\")
+        if ds_idx < len(ds_order) - 1:
+            tex_lines.append(r"\midrule")
+
+    tex_lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table*}"])
+    (out_dir / "table_real.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")
+    (out_dir / "table_real.tex").write_text("\n".join(tex_lines) + "\n", encoding="utf-8")
+    print(f"[OK] Saved {out_dir / 'table_real.md'} and table_real.tex")
+
+
+def plot_error_rate_timelines(results_dir: Path, out_dir: Path) -> None:
+    """Plot zoomed rolling error rate (skipping t<100 warm-up spike so curves fill the canvas)."""
+    synth_prefixes = {"Agrawal_Abr", "SEA_Abr", "SEA_Grad", "Sine_Reocc"}
+    log_files = sorted(results_dir.glob("log_*.csv"))
+    if not log_files:
+        print("[SKIP] No log_*.csv files found for error-rate timelines.")
+        return
+
+    by_dataset: dict[str, Path] = {}
+    for lf in log_files:
+        parts = lf.stem.replace("log_", "").split("_s")
+        ds_name = parts[0] if parts else lf.stem
+        if ds_name in synth_prefixes:
+            by_dataset[ds_name] = lf
+
+    for ds_name, lf in sorted(by_dataset.items()):
+        df = pd.read_csv(lf)
+        methods = [m for m in METHOD_ORDER if f"{m}_roll_err" in df.columns]
+        if not methods:
+            continue
+
+        # Skip initial cold-start warm-up (t < 150) when computing y_max so lines are NOT squished to bottom!
+        df_plot = df[df["t"] >= 150].copy()
+        data_max = float(df_plot[[f"{m}_roll_err" for m in methods]].max().max())
+        y_top = min(1.0, max(0.24, data_max * 1.32))
+
+        fig, ax = plt.subplots(figsize=(6.4, 2.85))
+        _style_open_axes(ax)
+
+        for m in methods:
+            is_ours = m == "CEP_Pool"
+            ax.plot(
+                df_plot["t"],
+                df_plot[f"{m}_roll_err"],
+                label=m,
+                color=PALETTE.get(m),
+                linewidth=1.85 if is_ours else 1.05,
+                alpha=0.95 if is_ours else 0.72,
+                zorder=4 if is_ours else 3,
+            )
+
+        # True drift points
+        drift_ts = df.loc[df["is_drift_point"] == 1, "t"].tolist()
+        for idx, dt in enumerate(drift_ts):
+            ax.axvline(
+                dt,
+                color="#222222",
+                linestyle="--",
+                linewidth=1.1,
+                alpha=0.75,
+                label="True Drift" if idx == 0 else None,
+                zorder=2,
+            )
+
+        # Compact alarm strip neatly tucked in the top 16% of the zoomed y-band
+        ax.set_ylim(0.0, y_top)
+        ax.set_xlim(0, int(df["t"].max()))
+        for m_idx, m in enumerate(methods):
+            alarm_ts = df.loc[df[f"{m}_alarm"] == 1, "t"].tolist()
+            if alarm_ts:
+                y_pos = y_top * (0.96 - 0.042 * m_idx)
+                ax.scatter(
+                    alarm_ts,
+                    [y_pos] * len(alarm_ts),
+                    color=PALETTE.get(m),
+                    marker="v",
+                    s=28 if m == "CEP_Pool" else 22,
+                    edgecolors="white",
+                    linewidths=0.35,
+                    zorder=6,
+                )
+
+        ax.set_xlabel("Stream Time Step (t)")
+        ax.set_ylabel("Rolling Error (w=200)")
+        ax.legend(
+            loc="lower center",
+            bbox_to_anchor=(0.5, 1.02),
+            ncol=5,
+            frameon=False,
+            handlelength=1.4,
+            columnspacing=0.9,
+            fontsize=8.2,
+        )
+
+        out_base = out_dir / f"fig1_error_rate_{ds_name}"
+        fig.savefig(f"{out_base}.png")
+        fig.savefig(f"{out_base}.pdf")
+        plt.close(fig)
+        print(f"[OK] Saved {out_base}.png/.pdf (zoomed ylim=0..{y_top:.2f})")
+
+
+def plot_m1_heatmap(df: pd.DataFrame, out_dir: Path) -> None:
+    """Plot clean M1 heatmap without leaked gridlines or redundant title."""
+    pivot = df.pivot_table(index="method", columns="dataset", values="M1", aggfunc="mean")
+    methods = [m for m in METHOD_ORDER if m in pivot.index]
+    sorted_cols = pivot.mean(axis=0).sort_values(ascending=True).index.tolist()
+    pivot = pivot.loc[methods, sorted_cols]
+
+    fig, ax = plt.subplots(figsize=(5.4, 3.0))
+    sns.heatmap(
+        pivot,
+        annot=True,
+        fmt=".3f",
+        cmap="YlGnBu",
+        vmin=0.0,
+        vmax=1.0,
+        linewidths=1.2,
+        linecolor="white",
+        annot_kws={"size": 10},
+        cbar_kws={"label": "Mean M1 Score", "shrink": 0.92},
+        ax=ax,
+    )
+    ax.grid(False)
+    ax.set_xlabel("Dataset (Hardest to Easiest)")
+    ax.set_ylabel("Method")
+    plt.xticks(rotation=18, ha="right")
+    plt.yticks(rotation=0)
+
+    out_base = out_dir / "fig2_m1_heatmap"
+    fig.savefig(f"{out_base}.png")
+    fig.savefig(f"{out_base}.pdf")
+    plt.close(fig)
+    print(f"[OK] Saved {out_base}.png/.pdf")
+
+
+def plot_friedman_cd_diagram(df: pd.DataFrame, out_dir: Path) -> None:
+    """Compute Friedman-Nemenyi test on M1 and draw crisp Critical Difference diagram."""
+    pivot = df.pivot_table(
+        index=["dataset", "seed"], columns="method", values="M1", aggfunc="mean"
+    ).dropna()
+    methods = [m for m in METHOD_ORDER if m in pivot.columns]
+    pivot = pivot[methods]
+
+    n_blocks, k = pivot.shape
+    if n_blocks < 2 or k < 3:
+        print(f"[SKIP] Need >=2 blocks and >=3 methods for Friedman test (got N={n_blocks}, k={k}).")
+        return
+
+    stat, p_val = stats.friedmanchisquare(*[pivot[m].values for m in methods])
+    ranks = pivot.rank(axis=1, ascending=False)
+    avg_ranks = ranks.mean(axis=0).sort_values(ascending=True)
+
+    q_alpha = NEMENYI_Q_005.get(k, 2.569)
+    cd = q_alpha * math.sqrt(k * (k + 1) / (6.0 * n_blocks))
+
+    report = (
+        f"Friedman Test on M1 (N={n_blocks} dataset-seed blocks, k={k} methods)\n"
+        f"Chi2 = {stat:.4f}, p-value = {p_val:.6f}\n"
+        f"Nemenyi Critical Difference (alpha=0.05): CD = {cd:.4f}\n"
+        f"Average Ranks (lower is better):\n{avg_ranks.to_string()}\n"
+    )
+    (out_dir / "stats_friedman.txt").write_text(report, encoding="utf-8")
+    print(f"[OK] Friedman Chi2={stat:.3f}, p={p_val:.6f}, CD={cd:.4f}")
+
+    p_label = r"$p < 10^{-5}$" if p_val < 1e-5 else f"$p = {p_val:.4f}$"
+
+    fig, ax = plt.subplots(figsize=(6.4, 2.35))
+    ax.set_xlim(0.45, k + 0.55)
+    ax.set_ylim(0.10, 1.06)
+    ax.invert_xaxis()
+    ax.axis("off")
+
+    axis_y = 0.72
+    ax.plot([1, k], [axis_y, axis_y], color="#111111", linewidth=1.2)
+    for r in range(1, k + 1):
+        ax.plot([r, r], [axis_y - 0.035, axis_y + 0.035], color="#111111", linewidth=1.0)
+        ax.text(r, axis_y + 0.06, str(r), ha="center", va="bottom", fontsize=9.5)
+
+    cd_start = k
+    cd_end = max(1.0, k - cd)
+    ax.plot([cd_start, cd_end], [0.92, 0.92], color="#111111", linewidth=2.0)
+    ax.plot([cd_start, cd_start], [0.885, 0.955], color="#111111", linewidth=1.4)
+    ax.plot([cd_end, cd_end], [0.885, 0.955], color="#111111", linewidth=1.4)
+    ax.text((cd_start + cd_end) / 2, 0.96, f"CD = {cd:.2f}", ha="center", va="bottom", fontsize=9.0)
+    ax.text(1.0, 0.96, f"Friedman {p_label}, $N={n_blocks}$", ha="right", va="bottom", fontsize=8.8, color="#333333")
+
+    sorted_methods = list(avg_ranks.index)
+    half = math.ceil(k / 2)
+    for idx, m in enumerate(sorted_methods):
+        r = float(avg_ranks[m])
+        if idx < half:
+            y_text = 0.44 - 0.17 * idx
+            ax.plot([r, r, 0.88], [axis_y, y_text, y_text], color=PALETTE.get(m, "black"), lw=1.35)
+            ax.text(
+                0.84,
+                y_text,
+                f"{m} ({r:.2f})",
+                ha="left",
+                va="center",
+                fontsize=9.5,
+                fontweight="bold" if m == "CEP_Pool" else "normal",
+            )
+        else:
+            j = idx - half
+            y_text = 0.44 - 0.17 * j
+            ax.plot([r, r, k + 0.12], [axis_y, y_text, y_text], color=PALETTE.get(m, "black"), lw=1.35)
+            ax.text(
+                k + 0.16,
+                y_text,
+                f"{m} ({r:.2f})",
+                ha="right",
+                va="center",
+                fontsize=9.5,
+                fontweight="bold" if m == "CEP_Pool" else "normal",
+            )
+
+    clique_y = axis_y - 0.09
+    drawn_cliques: list[tuple[int, int]] = []
+    for i in range(k):
+        j = i
+        while j + 1 < k and (float(avg_ranks.iloc[j + 1]) - float(avg_ranks.iloc[i])) < cd:
+            j += 1
+        if j > i:
+            if not any(ci <= i and cj >= j for ci, cj in drawn_cliques):
+                drawn_cliques.append((i, j))
+                ax.plot(
+                    [float(avg_ranks.iloc[i]), float(avg_ranks.iloc[j])],
+                    [clique_y, clique_y],
+                    color="#111111",
+                    linewidth=3.0,
+                )
+                clique_y -= 0.065
+
+    out_base = out_dir / "fig3_cd_diagram"
+    fig.savefig(f"{out_base}.png")
+    fig.savefig(f"{out_base}.pdf")
+    plt.close(fig)
+    print(f"[OK] Saved {out_base}.png/.pdf")
+
+
+def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
+    """Plot clean ablation (clamped >=0 error bars, 1 shared legend) and delay robustness."""
+    ab_path = results_dir / "ablation_summary.csv"
+    if ab_path.exists():
+        df_ab = pd.read_csv(ab_path)
+        variants = [v for v in ["CEP_Full", "CEP_NoLocal", "CEP_NoGlobal", "CEP_NoElim"] if v in df_ab["method"].unique()]
+        ds_list = [d for d in ["Sine_Multi", "SEA_Abr"] if d in df_ab["dataset"].unique()]
+        ds_colors = {"Sine_Multi": "#3B6998", "SEA_Abr": "#E08E45"}
+
+        fig, axes = plt.subplots(1, 3, figsize=(9.8, 3.0))
+        panels = [
+            ("post_drift_acc", "Post-Drift Accuracy", "(a) Post-Drift Accuracy", (0.0, 1.05)),
+            ("pool_reuses", "Pool Reuses", "(b) Pool Reuses", None),
+            ("pool_size", "Archived Models", "(c) Final Pool Size", None),
+        ]
+        x = np.arange(len(variants))
+        w = 0.36
+
+        for ax, (col, ylabel, title, ylim) in zip(axes, panels):
+            _style_open_axes(ax)
+            for d_idx, ds in enumerate(ds_list):
+                means, low_errs, high_errs = [], [], []
+                for v in variants:
+                    vals = df_ab[(df_ab["dataset"] == ds) & (df_ab["method"] == v)][col].values
+                    mu = float(np.mean(vals)) if len(vals) else 0.0
+                    sd = float(np.std(vals, ddof=1)) if len(vals) > 1 else 0.0
+                    means.append(mu)
+                    # Clamp lower error bar strictly at 0 so archived models / reuses never go negative!
+                    low_errs.append(min(sd, mu))
+                    high_errs.append(sd)
+                offset = (d_idx - 0.5) * w if len(ds_list) == 2 else 0.0
+                ax.bar(
+                    x + offset,
+                    means,
+                    width=w,
+                    yerr=[low_errs, high_errs],
+                    capsize=2.5,
+                    error_kw={"elinewidth": 1.1, "ecolor": "#333333"},
+                    color=ds_colors.get(ds, "#4C72B0"),
+                    edgecolor="white",
+                    linewidth=0.5,
+                    label=ds,
+                )
+            ax.set_title(title, fontsize=10)
+            ax.set_ylabel(ylabel, fontsize=9.5)
+            ax.set_xticks(x)
+            ax.set_xticklabels(variants, rotation=16, ha="right", fontsize=8.5)
+            if ylim is not None:
+                ax.set_ylim(*ylim)
+            else:
+                ax.set_ylim(bottom=0.0)
+
+        handles, labels = axes[0].get_legend_handles_labels()
+        fig.legend(
+            handles,
+            labels,
+            loc="upper center",
+            bbox_to_anchor=(0.5, 1.05),
+            ncol=len(ds_list),
+            frameon=False,
+            fontsize=9.5,
+        )
+        fig.tight_layout(rect=[0, 0, 1, 0.94])
+        out_base = out_dir / "fig4_ablation"
+        fig.savefig(f"{out_base}.png")
+        fig.savefig(f"{out_base}.pdf")
+        plt.close(fig)
+        print(f"[OK] Saved {out_base}.png/.pdf")
+
+    del_path = results_dir / "delay_summary.csv"
+    if del_path.exists():
+        df_del = pd.read_csv(del_path)
+        # Sized cleanly for crisp legibility inside a single IEEE column
+        fig, axes = plt.subplots(1, 2, figsize=(6.2, 2.75))
+        for ax in axes:
+            _style_open_axes(ax)
+
+        for m in [m for m in METHOD_ORDER if m in df_del["method"].unique()]:
+            sub = df_del[df_del["method"] == m].groupby("delay")[["M1", "accuracy"]].mean().reset_index()
+            is_ours = m == "CEP_Pool"
+            axes[0].plot(
+                sub["delay"],
+                sub["M1"],
+                marker="o",
+                markersize=5.0,
+                lw=2.0 if is_ours else 1.4,
+                label=m,
+                color=PALETTE.get(m),
+            )
+            axes[1].plot(
+                sub["delay"],
+                sub["accuracy"],
+                marker="o",
+                markersize=5.0,
+                lw=2.0 if is_ours else 1.4,
+                label=m,
+                color=PALETTE.get(m),
+            )
+
+        axes[0].set_title("(a) M1 Score", fontsize=10.5)
+        axes[0].set_xlabel("Label Delay $d$ (samples)", fontsize=9.8)
+        axes[0].set_ylabel("M1 Score", fontsize=9.8)
+        axes[0].set_xticks([0, 50, 200, 500])
+
+        axes[1].set_title("(b) Prequential Accuracy", fontsize=10.5)
+        axes[1].set_xlabel("Label Delay $d$ (samples)", fontsize=9.8)
+        axes[1].set_ylabel("Accuracy", fontsize=9.8)
+        axes[1].set_xticks([0, 50, 200, 500])
+
+        handles, labels = axes[0].get_legend_handles_labels()
+        fig.legend(
+            handles,
+            labels,
+            loc="upper center",
+            bbox_to_anchor=(0.5, 1.07),
+            ncol=4,
+            frameon=False,
+            fontsize=9.2,
+            handlelength=1.5,
+            columnspacing=1.0,
+        )
+        fig.tight_layout(rect=[0, 0, 1, 0.92])
+        out_base = out_dir / "fig5_delay_robustness"
+        fig.savefig(f"{out_base}.png")
+        fig.savefig(f"{out_base}.pdf")
+        plt.close(fig)
+        print(f"[OK] Saved {out_base}.png/.pdf")
+
+
+def plot_real_world_summary(results_dir: Path, out_dir: Path) -> None:
+    """Plot clean 3-panel real-world figure (1 shared top legend, smooth trajectory)."""
+    real_path = results_dir / "real_summary.csv"
+    if not real_path.exists():
+        print("[SKIP] No real_summary.csv found for real-world plot.")
+        return
+
+    df = pd.read_csv(real_path)
+    methods = [m for m in METHOD_ORDER if m in df["method"].unique()]
+    fig, axes = plt.subplots(1, 3, figsize=(10.2, 3.05))
+    for ax in axes:
+        _style_open_axes(ax)
+
+    # Panel (a): M1 on INSECTS
+    ins_ds = [d for d in ["Ins_Abr_Bal", "Ins_Grad_Bal", "Ins_Reocc_Bal"] if d in df["dataset"].unique()]
+    ins_labels = [d.replace("_Bal", "") for d in ins_ds]
+    x = np.arange(len(ins_ds))
+    w = 0.19
+    for i, m in enumerate(methods):
+        vals = [float(df[(df["dataset"] == d) & (df["method"] == m)]["M1"].iloc[0]) for d in ins_ds]
+        axes[0].bar(x + (i - 1.5) * w, vals, width=w, label=m, color=PALETTE[m], edgecolor="white", lw=0.4)
+    axes[0].set_xticks(x)
+    axes[0].set_xticklabels(ins_labels)
+    axes[0].set_ylabel("M1 Score")
+    axes[0].set_title("(a) INSECTS: M1 Score")
+    axes[0].set_ylim(0, max(0.26, float(df["M1"].max()) * 1.18))
+
+    # Panel (b): False / Spurious Alarms
+    all_ds = [d for d in ["Ins_Abr_Bal", "Ins_Grad_Bal", "Ins_Reocc_Bal", "Elec2"] if d in df["dataset"].unique()]
+    all_labels = ["Elec2*" if d == "Elec2" else d.replace("_Bal", "") for d in all_ds]
+    x2 = np.arange(len(all_ds))
+    for i, m in enumerate(methods):
+        vals = [int(df[(df["dataset"] == d) & (df["method"] == m)]["false"].iloc[0]) for d in all_ds]
+        axes[1].bar(x2 + (i - 1.5) * w, vals, width=w, label=m, color=PALETTE[m], edgecolor="white", lw=0.4)
+    axes[1].set_xticks(x2)
+    axes[1].set_xticklabels(all_labels)
+    axes[1].set_ylabel("False / Spurious Alarms")
+    axes[1].set_title("(b) Real-World Alarm Stability")
+    axes[1].set_ylim(bottom=0)
+
+    # Panel (c): Smoothed (w=2000) rolling error on Ins_Reocc_Bal with dimmed baselines
+    reocc_logs = sorted(results_dir.glob("log_Ins_Reocc_Bal_*.csv"))
+    if reocc_logs:
+        ldf = pd.read_csv(reocc_logs[-1])
+        for m in methods:
+            if f"{m}_err" not in ldf.columns:
+                continue
+            smooth_err = ldf[f"{m}_err"].rolling(window=2000, min_periods=400).mean()
+            is_ours = m == "CEP_Pool"
+            axes[2].plot(
+                ldf["t"].iloc[::300] / 1000.0,
+                smooth_err.iloc[::300],
+                color=PALETTE[m],
+                lw=1.8 if is_ours else 0.95,
+                alpha=0.95 if is_ours else 0.45,
+                zorder=4 if is_ours else 2,
+            )
+        for dp in (26.568, 53.364):
+            axes[2].axvline(dp, color="#222222", ls="--", lw=1.0, alpha=0.75)
+        axes[2].set_xlabel("Time Step (x1,000)")
+        axes[2].set_ylabel("Rolling Error (w=2000)")
+        axes[2].set_title("(c) Ins_Reocc Error Trend")
+        axes[2].set_ylim(0.18, 0.68)
+
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels,
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.05),
+        ncol=len(methods),
+        frameon=False,
+        fontsize=9.5,
+    )
+    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    out_base = out_dir / "fig6_real_world"
+    fig.savefig(f"{out_base}.png")
+    fig.savefig(f"{out_base}.pdf")
+    plt.close(fig)
+    print(f"[OK] Saved {out_base}.png/.pdf")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate IEEE tables and figures from results/.")
+    parser.add_argument("--results-dir", type=str, default=str(RESULTS_DIR))
+    args = parser.parse_args()
+
+    results_dir = Path(args.results_dir)
+    out_dir = results_dir / "figures"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    setup_ieee_style()
+
+    summary_path = results_dir / "summary.csv"
+    if not summary_path.exists():
+        raise FileNotFoundError(f"Missing {summary_path}. Run run_benchmark.py or consumer.py first.")
+
+    df = pd.read_csv(summary_path)
+    generate_main_tables(df, out_dir)
+    generate_real_tables(results_dir / "real_summary.csv", out_dir)
+    plot_error_rate_timelines(results_dir, out_dir)
+    plot_m1_heatmap(df, out_dir)
+    plot_friedman_cd_diagram(df, out_dir)
+    plot_ablation_and_delay(results_dir, out_dir)
+    plot_real_world_summary(results_dir, out_dir)
+    print(f"\n[DONE] All tables & figures exported to: {out_dir}")
+
+
+if __name__ == "__main__":
+    main()
