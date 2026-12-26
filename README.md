@@ -1,8 +1,8 @@
-# SGP: Adaptive Concept Drift Detection and Recurring Regime Adaptation with Apache Kafka and Statistical-Gene Model Pooling
+# SGP: Replay-Free Statistical-Gene Model Pooling for Recurring Concept Drift in Apache Kafka Streams
 
 Official implementation, reproducible benchmark suite, and IEEE LaTeX manuscript for:
 
-> **Adaptive Concept Drift Detection and Recurring Regime Adaptation in Streaming Pipelines Using Apache Kafka and Statistical-Gene Model Pooling**
+> **SGP: Replay-Free Statistical-Gene Model Pooling for Recurring Concept Drift in Apache Kafka Streams**
 > Tran Duy Khai, Vo Duc Luat — School of Data & AI, Duy Tan University, Da Nang, Viet Nam
 
 ![Closed-Loop Kafka--River and SGP Pipeline](results/figures/fig0_pipeline.png)
@@ -155,7 +155,7 @@ If you use this codebase or benchmark in your research, please cite:
 ```bibtex
 @inproceedings{tran2027sgp,
   author    = {Tran, Duy Khai and Vo, Duc Luat},
-  title     = {Adaptive Concept Drift Detection and Recurring Regime Adaptation in Streaming Pipelines Using Apache Kafka and Statistical-Gene Model Pooling},
+  title     = {SGP: Replay-Free Statistical-Gene Model Pooling for Recurring Concept Drift in Apache Kafka Streams},
   booktitle = {Proc. IEEE-ICCITX.0},
   year      = {2027}
 }
