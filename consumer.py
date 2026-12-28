@@ -204,6 +204,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Disable auto-activated unsupervised global-gene proactive switching under delay.",
     )
     parser.add_argument(
+        "--no-verify",
+        action="store_true",
+        help="Ablation: disable delayed-label verification/rollback on proactive switches.",
+    )
+    parser.add_argument(
+        "--max-pending",
+        type=int,
+        default=5000,
+        help="Hard capacity cap on pending-label queue to guarantee bounded M_pending (default: 5000).",
+    )
+    parser.add_argument(
         "--track-memory",
         action="store_true",
         help="Enable tracemalloc peak memory profiling (off by default to avoid latency overhead).",
@@ -251,6 +262,7 @@ def main() -> None:
         use_global_gene=not args.no_global_gene,
         use_local_gene=not args.no_local_gene,
         proactive_enabled=not args.no_proactive,
+        verify_proactive=not args.no_verify,
     )
 
     method_names = list(baselines.keys()) + [cep_label]
@@ -262,9 +274,9 @@ def main() -> None:
     post_drift_seen: dict[str, int] = {m: 0 for m in method_names}
     method_time_sec: dict[str, float] = {m: 0.0 for m in method_names}
 
-    # Delayed feedback FIFO buffers per method
+    # Bounded delayed-feedback FIFO queues per method (explicit M_pending cap)
     delay_queues: dict[str, deque[tuple[int, dict[str, Any], Any, int]]] = {
-        m: deque() for m in method_names
+        m: deque(maxlen=max(args.max_pending, 1)) for m in method_names
     }
 
     run_meta: dict[str, Any] = {

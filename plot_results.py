@@ -110,13 +110,13 @@ def plot_pipeline_diagram(out_dir: Path) -> None:
         ax.text(x + w / 2, y + h * 0.28, subtitle, ha="center", va="center", fontsize=9.6, color=sc, zorder=4)
 
     # 1. Top: Kafka Ingestion
-    draw_box(2.75, 5.80, 5.10, 1.28, "1. Kafka Ingestion", r"Streams + label delay ($d$)", "#F0F4F8", "#1B365D", "#102030", "#2B3A4A")
+    draw_box(2.75, 5.80, 5.10, 1.28, "1. Kafka Ingestion", r"Streams + bounded queue ($d \leq d_{\max}$)", "#F0F4F8", "#1B365D", "#102030", "#2B3A4A")
     # 2. Right: Predict & Detect
-    draw_box(6.75, 2.95, 3.55, 1.68, "2. Predict & Detect", "Hoeffding Tree\n" + r"DDM + $\mathcal{O}(1)$ Genes", "#F7F8FA", "#2B3A4A", "#102030", "#2B3A4A")
+    draw_box(6.75, 2.95, 3.55, 1.68, "2. Predict & Detect", "Hoeffding Tree\n" + r"Detector + $\mathcal{O}(F)$ Genes", "#F7F8FA", "#2B3A4A", "#102030", "#2B3A4A")
     # 3. Bottom: SGP Adaptation
-    draw_box(2.60, 0.35, 5.40, 1.28, "3. SGP Adaptation", r"Probe $\rightarrow$ Reuse or Spawn + LRU", "#FDF2F3", "#9B1B30", "#7A0F22", "#5C1B24")
+    draw_box(2.15, 0.35, 6.30, 1.28, "3. SGP Tentative Reactivation", r"Switch $\rightarrow$ Verify / Rollback + LRU", "#FDF2F3", "#9B1B30", "#7A0F22", "#5C1B24")
     # 4. Left: Evaluate & Update
-    draw_box(0.30, 2.95, 3.55, 1.68, "4. Evaluate & Update", r"$M_1$, Post-Acc, $\mu$s" + "\nvs. Reset Baselines", "#F1F8F3", "#246A39", "#154724", "#1E522E")
+    draw_box(0.30, 2.95, 3.55, 1.68, "4. Route & Evaluate", "Stale-Label Isolation\nPrec/Rec, Acc, RAM", "#F1F8F3", "#246A39", "#154724", "#1E522E")
 
     # Curved arrows between boxes
     arrow_kw = dict(arrowstyle="-|>,head_length=0.55,head_width=0.32", lw=1.9, zorder=2)
@@ -124,11 +124,11 @@ def plot_pipeline_diagram(out_dir: Path) -> None:
     ax.annotate("", xy=(8.85, 4.82), xytext=(8.02, 6.32), arrowprops=dict(connectionstyle="arc3,rad=-0.22", color="#1B365D", **arrow_kw))
     ax.text(9.55, 5.80, r"$(x_t, y_{t-d})$", ha="center", va="center", fontsize=9.8, color="#1B365D")
     # 2 -> 3
-    ax.annotate("", xy=(8.18, 1.35), xytext=(8.85, 2.75), arrowprops=dict(connectionstyle="arc3,rad=-0.22", color="#9B1B30", **arrow_kw))
-    ax.text(9.50, 1.95, "drift\nalarm", ha="center", va="center", fontsize=9.8, style="italic", color="#7A0F22")
+    ax.annotate("", xy=(8.62, 1.15), xytext=(8.85, 2.75), arrowprops=dict(connectionstyle="arc3,rad=-0.18", color="#9B1B30", **arrow_kw))
+    ax.text(9.55, 1.95, "drift\nalarm", ha="center", va="center", fontsize=9.8, style="italic", color="#7A0F22")
     # 3 -> 4
-    ax.annotate("", xy=(1.75, 2.75), xytext=(2.42, 1.35), arrowprops=dict(connectionstyle="arc3,rad=-0.22", color="#246A39", **arrow_kw))
-    ax.text(1.08, 1.95, "active\nmodel", ha="center", va="center", fontsize=9.8, style="italic", color="#154724")
+    ax.annotate("", xy=(1.75, 2.75), xytext=(1.98, 1.15), arrowprops=dict(connectionstyle="arc3,rad=-0.18", color="#246A39", **arrow_kw))
+    ax.text(1.02, 1.95, "active\nmodel", ha="center", va="center", fontsize=9.8, style="italic", color="#154724")
     # 4 -> 1
     ax.annotate("", xy=(2.58, 6.32), xytext=(1.75, 4.82), arrowprops=dict(connectionstyle="arc3,rad=-0.22", color="#1B365D", **arrow_kw))
     ax.text(1.08, 5.80, "next step\n" + r"$t + 1$", ha="center", va="center", fontsize=9.8, style="italic", color="#102030")
@@ -644,62 +644,98 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
         plt.close(fig)
         print(f"[OK] Saved {out_base}.png/.pdf")
 
-    del_path = results_dir / "delay_summary.csv"
     d1_path = results_dir / "don1_delay_rbf.csv"
-    if del_path.exists() and d1_path.exists():
-        df_del = pd.read_csv(del_path)
+    adv_path = results_dir / "stage3_trap_virtual_nonrec.csv"
+    if d1_path.exists() and adv_path.exists():
         df_rbf = pd.read_csv(d1_path)
-        fig, axes = plt.subplots(1, 2, figsize=(6.6, 2.85))
+        df_adv = pd.read_csv(adv_path)
+        fig, axes = plt.subplots(1, 3, figsize=(10.6, 3.15))
         for ax in axes:
             _style_open_axes(ax)
 
-        # Panel (a): Sine_Reocc (stationary P(X) negative control) - M1 vs Delay
-        for m in [m for m in METHOD_ORDER if m in df_del["method"].unique()]:
-            sub = df_del[df_del["method"] == m].groupby("delay")["M1"].mean().reset_index()
-            is_ours = m == "CEP_Pool"
-            axes[0].plot(
-                sub["delay"],
-                sub["M1"],
-                marker="o",
-                markersize=4.8,
-                lw=2.0 if is_ours else 1.3,
-                label=disp(m),
-                color=PALETTE.get(m),
-            )
-        axes[0].set_title(r"(a) Sine_Reocc $M_1$ (Stationary $P(X)$)", fontsize=9.8)
-        axes[0].set_xlabel("Label Delay $d$ (samples)", fontsize=9.5)
-        axes[0].set_ylabel(r"$M_1$ Score", fontsize=9.5)
-        axes[0].set_xticks([0, 50, 200, 500])
-        axes[0].legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.85, edgecolor="none", fontsize=7.6, handlelength=1.4)
-
-        # Panel (b): RBF_Reocc (15-feat 4-class recurring) - RecPost Acc vs Delay (Đòn 1 + Đòn 3!)
+        # Panel (a): RBF_Reocc Recurring Post-Drift Acc vs Delay d in {0, 50, 200, 500}
         rbf_methods = [
-            ("SGP", "SGP (Proactive)", "#C44E52", "-", "o", 2.2),
-            ("SGP-NoProact", "SGP (No Proact)", "#E07A5F", "--", "s", 1.5),
-            ("DDM", "DDM", "#DD8452", ":", "^", 1.5),
-            ("ErrorPool", "ErrorPool", "#4C72B0", "-.", "v", 1.4),
-            ("CentroidPool", "CentroidPool", "#8C564B", ":", "x", 1.4),
+            ("Oracle", "Oracle", "#222222", ":", "D", 1.5),
+            ("SGP", "SGP (Verified)", "#C44E52", "-", "o", 2.2),
+            ("SGP-ADWIN", "SGP-ADWIN", "#1F4E78", "-", "^", 1.8),
+            ("SGP-NoProact", "SGP-NoProact", "#E07A5F", "--", "s", 1.4),
+            ("DDM", "DDM", "#DD8452", ":", "v", 1.4),
+            ("ErrorPool", "ErrorPool", "#4C72B0", "-.", "P", 1.3),
+            ("CentroidPool", "CentroidPool", "#8C564B", ":", "x", 1.3),
         ]
         for key, lbl, col, ls, mk, lw in rbf_methods:
             sub = df_rbf[df_rbf["method"] == key].groupby("delay")["rec_post_acc"].mean().reset_index()
             if sub.empty:
                 continue
-            axes[1].plot(
+            axes[0].plot(
                 sub["delay"],
                 sub["rec_post_acc"],
                 marker=mk,
-                markersize=4.8,
+                markersize=4.5,
                 ls=ls,
                 lw=lw,
                 label=lbl,
                 color=col,
             )
-        axes[1].set_title(r"(b) RBF_Reocc RecPost Acc (Shifting $P(X)$)", fontsize=9.8)
-        axes[1].set_xlabel("Label Delay $d$ (samples)", fontsize=9.5)
-        axes[1].set_ylabel("Recurring Post-Drift Acc", fontsize=9.5)
-        axes[1].set_xticks([0, 50, 200, 500])
-        axes[1].set_ylim(0.18, 0.86)
-        axes[1].legend(loc="lower left", frameon=True, facecolor="white", framealpha=0.88, edgecolor="none", fontsize=7.4, handlelength=1.5)
+        axes[0].set_title(r"(a) RBF_Reocc: Recurring Recovery", fontsize=9.8)
+        axes[0].set_xlabel("Label Delay $d$ (samples)", fontsize=9.2)
+        axes[0].set_ylabel("Recurring Post-Drift Acc", fontsize=9.2)
+        axes[0].set_xticks([0, 50, 200, 500])
+        axes[0].set_ylim(0.18, 0.94)
+        axes[0].legend(loc="lower left", frameon=True, facecolor="white", framealpha=0.88, edgecolor="none", fontsize=6.9, handlelength=1.4, labelspacing=0.25)
+
+        # Panel (b): RBF_Trap Reset-Blindness Escape (Trap[9k:10k] Acc at d=200 & d=500)
+        trap = df_adv[df_adv["dataset"] == "RBF_Trap"]
+        trap_groups = [
+            ("d=200\nOverall", 200, "accuracy"),
+            ("d=200\nTrap[9k:10k]", 200, "trap_1000_acc"),
+            ("d=500\nOverall", 500, "accuracy"),
+            ("d=500\nTrap[9k:10k]", 500, "trap_1000_acc"),
+        ]
+        trap_bars = [
+            ("DDM", "DDM", "#DD8452"),
+            ("SGP-NoVerify", "SGP-NoVerify", "#999999"),
+            ("SGP", "SGP (Verified)", "#C44E52"),
+            ("SGP-ADWIN-NoVerify", "SGP-ADW-NoVer", "#8DA0CB"),
+            ("SGP-ADWIN", "SGP-ADWIN", "#1F4E78"),
+        ]
+        xb = np.arange(len(trap_groups))
+        wb = 0.16
+        offs = (np.arange(len(trap_bars)) - (len(trap_bars) - 1) / 2.0) * wb
+        for i, (mkey, mlbl, mcol) in enumerate(trap_bars):
+            vals = [float(trap[(trap["delay"] == dval) & (trap["method"] == mkey)][col].mean()) for _, dval, col in trap_groups]
+            axes[1].bar(xb + offs[i], vals, width=wb, label=mlbl, color=mcol, edgecolor="white", lw=0.4)
+        axes[1].set_xticks(xb)
+        axes[1].set_xticklabels([g[0] for g in trap_groups], fontsize=8.0)
+        axes[1].set_ylabel("Accuracy", fontsize=9.2)
+        axes[1].set_ylim(0.0, 1.09)
+        axes[1].set_title("(b) RBF_Trap: Reset-Blindness Escape", fontsize=9.8)
+        axes[1].legend(loc="upper center", frameon=True, facecolor="white", framealpha=0.92, edgecolor="none", fontsize=6.5, ncol=2, columnspacing=0.7, handlelength=1.2, labelspacing=0.20)
+
+        # Panel (c): Boundary & Non-Degradation Controls at d=200
+        ctrl_ds = [
+            ("Sine_Reocc", "Sine_Reocc\n(Pure Real)"),
+            ("RBF_Virtual", "RBF_Virtual\n(Pure Virtual)"),
+            ("Agrawal_NonRec", "Agrawal_NonRec\n(Non-Recur)"),
+        ]
+        ctrl_methods = [
+            ("DDM", "DDM", "#DD8452"),
+            ("SGP", "SGP (Verified)", "#C44E52"),
+            ("SGP-NoProact", "SGP-NoProact", "#E07A5F"),
+            ("CentroidPool", "CentroidPool", "#8C564B"),
+        ]
+        xc = np.arange(len(ctrl_ds))
+        wc = 0.19
+        offc = (np.arange(len(ctrl_methods)) - (len(ctrl_methods) - 1) / 2.0) * wc
+        for i, (mkey, mlbl, mcol) in enumerate(ctrl_methods):
+            vals = [float(df_adv[(df_adv["dataset"] == dkey) & (df_adv["delay"] == 200) & (df_adv["method"] == mkey)]["accuracy"].mean()) for dkey, _ in ctrl_ds]
+            axes[2].bar(xc + offc[i], vals, width=wc, label=mlbl, color=mcol, edgecolor="white", lw=0.4)
+        axes[2].set_xticks(xc)
+        axes[2].set_xticklabels([lbl for _, lbl in ctrl_ds], fontsize=8.0)
+        axes[2].set_ylabel("Overall Accuracy (d=200)", fontsize=9.2)
+        axes[2].set_ylim(0.62, 1.02)
+        axes[2].set_title("(c) Boundary & Non-Degradation (d=200)", fontsize=9.8)
+        axes[2].legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.92, edgecolor="none", fontsize=6.8, ncol=1, handlelength=1.2, labelspacing=0.20)
 
         fig.tight_layout()
         out_base = out_dir / "fig5_delay_robustness"
@@ -755,14 +791,31 @@ def plot_real_world_summary(results_dir: Path, out_dir: Path) -> None:
     axes[0].set_title(r"(a) INSECTS: $M_1$ Score")
     axes[0].set_ylim(0, max(0.26, float(df["M1"].max()) * 1.18))
 
-    # Panel (b): Overall Accuracy on INSECTS (highlights SGP-ADWIN #1 on Ins_Abr & Ins_Reocc!)
-    for i, m in enumerate(methods):
-        vals = [float(df[(df["dataset"] == d) & (df["method_disp"] == m)]["accuracy"].iloc[0]) for d in ins_ds]
-        axes[1].bar(x + offsets[i], vals, width=w, label=m, color=pal[m], edgecolor="white", lw=0.4)
-    axes[1].set_xticks(x)
-    axes[1].set_xticklabels(ins_labels)
+    # Panel (b): Overall Accuracy on INSECTS (d=0) + Ins_Reocc (d=200 Verified Escape!)
+    d2_full = pd.read_csv(d2_path) if d2_path.exists() else pd.DataFrame()
+    acc_groups = [
+        ("Ins_Abr_Bal", 0, "Ins_Abr\n(d=0)"),
+        ("Ins_Grad_Bal", 0, "Ins_Grad\n(d=0)"),
+        ("Ins_Reocc_Bal", 0, "Ins_Reocc\n(d=0)"),
+        ("Ins_Reocc_Bal", 200, "Ins_Reocc\n(d=200)"),
+    ]
+    acc_methods = ["ADWIN", "SGP-ADWIN", "DDM", "SGP"]
+    x1 = np.arange(len(acc_groups))
+    w1 = 0.19
+    off1 = (np.arange(len(acc_methods)) - (len(acc_methods) - 1) / 2.0) * w1
+    for i, m in enumerate(acc_methods):
+        vals = []
+        for ds_g, d_g, _ in acc_groups:
+            if d_g == 0:
+                v = float(df[(df["dataset"] == ds_g) & (df["method_disp"] == m)]["accuracy"].iloc[0])
+            else:
+                v = float(d2_full[(d2_full["dataset"] == ds_g) & (d2_full["delay"] == d_g) & (d2_full["method"] == m)]["accuracy"].iloc[0])
+            vals.append(v)
+        axes[1].bar(x1 + off1[i], vals, width=w1, label=m, color=pal[m], edgecolor="white", lw=0.4)
+    axes[1].set_xticks(x1)
+    axes[1].set_xticklabels([g[2] for g in acc_groups], fontsize=8.0)
     axes[1].set_ylabel("Prequential Accuracy")
-    axes[1].set_title("(b) INSECTS: Accuracy (Detector-Agnostic)")
+    axes[1].set_title("(b) INSECTS Accuracy (d=0 & d=200)")
     axes[1].set_ylim(0.56, 0.70)
 
     # Panel (c): False / Spurious Alarms across INSECTS + Elec2*

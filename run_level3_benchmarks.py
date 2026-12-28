@@ -1,23 +1,29 @@
-"""Đòn 1–3 Comprehensive Kafka Benchmark Suite:
-Runs over live Apache Kafka (localhost:9092) without tracemalloc distortion during latency timing:
-  1. results/don1_delay_rbf.csv       : 5-seed RBF_Reocc (15-feat, 4-class, 6 cycles) across d in {0, 50, 200, 500}
-                                        comparing DDM, ADWIN, ErrorPool, CentroidPool, SGP (Đòn 1), SGP-ADWIN
-  2. results/don2_detector_agnostic.csv: Detector-agnostic SGP-DDM vs DDM and SGP-ADWIN vs ADWIN
-                                        on Ins_Reocc_Bal, Ins_Abr_Bal, Ins_Grad_Bal, Elec2, and RBF_Reocc (5 seeds)
-  3. results/don3_pool_baselines.csv  : Fair Pool-vs-Pool comparison (DDM, ErrorPool, CentroidPool, SGP)
-                                        on Sine_Reocc (5 seeds, d=0,200), RBF_Reocc (5 seeds, d=0,200,500),
-                                        Ins_Reocc_Bal (d=0,200), and Ins_Abr_Bal (d=0)
-  4. results/don3_memory_profile.csv  : Separate clean tracemalloc peak memory (KB) for Complexity validation
+"""Single-Thesis Live Kafka Benchmark Suite (Reliable Reactivation under Delayed Feedback):
+
+Runs over live Apache Kafka (localhost:9092) without tracemalloc distortion during timing:
+  1. results/don1_delay_rbf.csv            : 5-seed RBF_Reocc (15-feat, 4-class, 6 cycles, d in {0, 50, 200, 500})
+                                             with Oracle, DDM, ADWIN, ErrorPool, CentroidPool, SGP-NoProact,
+                                             SGP-NoVerify, SGP (Verified), SGP-ADWIN + direct reactivation metrics.
+  2. results/stage3_trap_virtual_nonrec.csv: 5-seed adversarial & boundary benchmarks over live Kafka:
+                                             - RBF_Trap (P(X) recurs w/ FLIPPED P(Y|X), d=0,200,500)
+                                             - RBF_Virtual (pure virtual drift, d=0,200,500)
+                                             - Agrawal_NonRec (strictly non-recurring 0->2->4->6, d=0,200)
+                                             - Sine_Reocc (pure real drift negative control, d=0,200,500)
+  3. results/don2_detector_agnostic.csv    : Real-world INSECTS + Elec2 (d=0) and Ins_Reocc_Bal (d=200)
+                                             comparing DDM, ADWIN, ErrorPool, CentroidPool, SGP-NoProact,
+                                             SGP-NoVerify, SGP, SGP-ADWIN-NoVerify, SGP-ADWIN.
+  4. results/don3_memory_profile.csv       : Clean tracemalloc peak memory (KB) for M_total (pool+gene+probe+pending).
 """
 
 from __future__ import annotations
 
 import csv
 import json
+import math
 import time
 import tracemalloc
 import uuid
-from collections import deque
+from collections import Counter, deque
 from pathlib import Path
 from typing import Any
 
@@ -38,11 +44,26 @@ def _iter_dataset(dataset: str, seed: int):
     if dataset in prod_mod.INSECTS_DEFAULT_DRIFTS or dataset == "Elec2":
         dps = prod_mod.INSECTS_DEFAULT_DRIFTS.get(dataset, [])
         return prod_mod._iter_river_real_stream(dataset, dps, max_samples=None), dps
-    if dataset == "RBF_Reocc":
+    if dataset in ("RBF_Reocc", "RBF_Virtual"):
         dps = [3000, 6000, 9000, 12000, 15000]
         return prod_mod._iter_synthetic_stream(dataset, 18000, seed, dps), dps
+    if dataset in ("RBF_Trap", "Agrawal_NonRec"):
+        dps = [3000, 6000, 9000]
+        return prod_mod._iter_synthetic_stream(dataset, 12000, seed, dps), dps
     dps = [3000, 7000]
     return prod_mod._iter_synthetic_stream(dataset, 10000, seed, dps), dps
+
+
+def _recurring_drifts(dataset: str, dps: list[int]) -> list[int]:
+    if dataset == "RBF_Reocc":
+        return [9000, 12000, 15000]
+    if dataset == "RBF_Trap":
+        return [6000]
+    if dataset == "Sine_Reocc":
+        return [7000]
+    if dataset == "Ins_Reocc_Bal":
+        return [53364]
+    return []
 
 
 def _stream_to_kafka(topic: str, dataset: str, seed: int, delay: int) -> list[int]:
@@ -54,10 +75,10 @@ def _stream_to_kafka(topic: str, dataset: str, seed: int, delay: int) -> list[in
     )
     p.flush()
     sent = 0
-    for t, x, y, is_drift, _ in stream:
+    for t, x, y, is_drift, concept in stream:
         p.produce(
             topic,
-            value=json.dumps({"event": "data", "t": t, "x": x, "y": y, "is_drift": is_drift}).encode("utf-8"),
+            value=json.dumps({"event": "data", "t": t, "x": x, "y": y, "is_drift": is_drift, "concept": int(concept)}).encode("utf-8"),
         )
         sent = t
         if t % 1000 == 0:
@@ -67,11 +88,53 @@ def _stream_to_kafka(topic: str, dataset: str, seed: int, delay: int) -> list[in
     return dps
 
 
+class _ReactTracker:
+    """Offline concept-ID instrumentation (zero leakage into algorithm)."""
+
+    def __init__(self, obj: CEPPoolClassifier) -> None:
+        self.obj = obj
+        self.cid_counts: dict[int, Counter] = {0: Counter()}
+        self.events: list[dict[str, Any]] = []
+        self._last_reuses = 0
+        self._last_pro = 0
+
+    def record_label(self, cid: int, true_c: int) -> None:
+        c = self.cid_counts.get(cid)
+        if c is None:
+            c = Counter()
+            self.cid_counts[cid] = c
+        c[true_c] += 1
+
+    def owner(self, cid: int) -> int | None:
+        c = self.cid_counts.get(cid)
+        return c.most_common(1)[0][0] if c else None
+
+    def check(self, t: int, true_c: int) -> None:
+        # Log tentative proactive trigger immediately when proactive_switches increments
+        if self.obj.proactive_switches > self._last_pro:
+            cid = self.obj.active_concept_id
+            own = self.owner(cid)
+            self.events.append({"t": t, "type": "proactive", "cid": cid, "correct": (own == true_c)})
+            self._last_pro = self.obj.proactive_switches
+            # If unverified, pool_reuses incremented simultaneously; sync to avoid double-counting
+            if not self.obj.verify_proactive:
+                self._last_reuses = self.obj.pool_reuses
+        elif self.obj.pool_reuses > self._last_reuses:
+            # Skip verification-confirm reuses (already logged at proactive trigger time)
+            if self.obj.verify_confirmed > sum(1 for e in self.events if e.get("vconf")):
+                self.events.append({"t": t, "type": "vconf", "cid": self.obj.active_concept_id, "correct": True, "vconf": True})
+            else:
+                cid = self.obj.active_concept_id
+                own = self.owner(cid)
+                self.events.append({"t": t, "type": "supervised", "cid": cid, "correct": (own == true_c)})
+            self._last_reuses = self.obj.pool_reuses
+
+
 def run_kafka_multi(dataset: str, seed: int, delay: int, methods: list[str]) -> list[dict[str, Any]]:
-    """Stream dataset once through Kafka and evaluate all requested methods in parallel."""
+    """Stream dataset once through live Kafka and evaluate all methods in parallel."""
     uid = uuid.uuid4().hex[:8]
-    topic = f"d123-{dataset.lower()}-s{seed}-d{delay}-{uid}"
-    group_id = f"grp-d123-{uid}"
+    topic = f"sgp3-{dataset.lower()}-s{seed}-d{delay}-{uid}"
+    group_id = f"grp-sgp3-{uid}"
 
     dps = _stream_to_kafka(topic, dataset, seed, delay)
 
@@ -85,25 +148,39 @@ def run_kafka_multi(dataset: str, seed: int, delay: int, methods: list[str]) -> 
     )
     c.subscribe([topic])
 
-    # Build runners
+    max_pending = max(delay + 16, 1000)
     runners: dict[str, dict[str, Any]] = {}
     for m in methods:
-        if m == "DDM":
-            runners[m] = {"kind": "base", "clf": tree.HoeffdingTreeClassifier(), "det_fn": drift.binary.DDM, "det": drift.binary.DDM(), "alarms": [], "q": deque()}
+        if m == "Oracle":
+            runners[m] = {"kind": "oracle", "models": {}, "q": deque(maxlen=max_pending)}
+        elif m == "DDM":
+            runners[m] = {"kind": "base", "clf": tree.HoeffdingTreeClassifier(), "det_fn": drift.binary.DDM, "det": drift.binary.DDM(), "alarms": [], "q": deque(maxlen=max_pending)}
         elif m == "ADWIN":
             fn = lambda: drift.ADWIN(delta=0.002)
-            runners[m] = {"kind": "base", "clf": tree.HoeffdingTreeClassifier(), "det_fn": fn, "det": fn(), "alarms": [], "q": deque()}
+            runners[m] = {"kind": "base", "clf": tree.HoeffdingTreeClassifier(), "det_fn": fn, "det": fn(), "alarms": [], "q": deque(maxlen=max_pending)}
         elif m == "ErrorPool":
-            runners[m] = {"kind": "pool", "obj": ErrorPoolClassifier(detector_factory=drift.binary.DDM), "q": deque()}
+            obj = ErrorPoolClassifier(detector_factory=drift.binary.DDM)
+            runners[m] = {"kind": "pool", "obj": obj, "trk": _ReactTracker(obj), "q": deque(maxlen=max_pending)}
         elif m == "CentroidPool":
-            runners[m] = {"kind": "pool", "obj": CentroidPoolClassifier(detector_factory=drift.binary.DDM), "q": deque()}
-        elif m == "SGP":
-            runners[m] = {"kind": "sgp", "obj": CEPPoolClassifier(detector_factory=drift.binary.DDM, proactive_enabled=True), "q": deque()}
+            obj = CentroidPoolClassifier(detector_factory=drift.binary.DDM)
+            runners[m] = {"kind": "pool", "obj": obj, "trk": _ReactTracker(obj), "q": deque(maxlen=max_pending)}
         elif m == "SGP-NoProact":
-            runners[m] = {"kind": "pool", "obj": CEPPoolClassifier(detector_factory=drift.binary.DDM, proactive_enabled=False), "q": deque()}
+            obj = CEPPoolClassifier(detector_factory=drift.binary.DDM, proactive_enabled=False, verify_proactive=False)
+            runners[m] = {"kind": "pool", "obj": obj, "trk": _ReactTracker(obj), "q": deque(maxlen=max_pending)}
+        elif m == "SGP-NoVerify":
+            obj = CEPPoolClassifier(detector_factory=drift.binary.DDM, proactive_enabled=True, verify_proactive=False)
+            runners[m] = {"kind": "sgp", "obj": obj, "trk": _ReactTracker(obj), "q": deque(maxlen=max_pending)}
+        elif m == "SGP":
+            obj = CEPPoolClassifier(detector_factory=drift.binary.DDM, proactive_enabled=True, verify_proactive=True)
+            runners[m] = {"kind": "sgp", "obj": obj, "trk": _ReactTracker(obj), "q": deque(maxlen=max_pending)}
+        elif m == "SGP-ADWIN-NoVerify":
+            fn = lambda: drift.ADWIN(delta=0.002)
+            obj = CEPPoolClassifier(detector_factory=fn, proactive_enabled=True, verify_proactive=False)
+            runners[m] = {"kind": "sgp", "obj": obj, "trk": _ReactTracker(obj), "q": deque(maxlen=max_pending)}
         elif m == "SGP-ADWIN":
             fn = lambda: drift.ADWIN(delta=0.002)
-            runners[m] = {"kind": "sgp", "obj": CEPPoolClassifier(detector_factory=fn, proactive_enabled=True), "q": deque()}
+            obj = CEPPoolClassifier(detector_factory=fn, proactive_enabled=True, verify_proactive=True)
+            runners[m] = {"kind": "sgp", "obj": obj, "trk": _ReactTracker(obj), "q": deque(maxlen=max_pending)}
         else:
             raise ValueError(f"Unknown method: {m}")
 
@@ -127,12 +204,24 @@ def run_kafka_multi(dataset: str, seed: int, delay: int, methods: list[str]) -> 
                 continue
             if ev == "end":
                 break
-            t, x, y = int(data["t"]), data["x"], data["y"]
+            t, x, y, true_c = int(data["t"]), data["x"], data["y"], int(data.get("concept", 0))
 
             for m, st in runners.items():
                 t0 = time.perf_counter()
                 kind = st["kind"]
-                if kind == "base":
+                if kind == "oracle":
+                    mdls = st["models"]
+                    if true_c not in mdls:
+                        mdls[true_c] = tree.HoeffdingTreeClassifier()
+                    errs[m].append(0 if mdls[true_c].predict_one(x) == y else 1)
+                    if delay <= 0:
+                        mdls[true_c].learn_one(x, y)
+                    else:
+                        st["q"].append((x, y, true_c))
+                        if len(st["q"]) > delay:
+                            dx, dy, dc = st["q"].popleft()
+                            mdls[dc].learn_one(dx, dy)
+                elif kind == "base":
                     e = 0 if st["clf"].predict_one(x) == y else 1
                     errs[m].append(e)
                     if delay <= 0:
@@ -153,49 +242,92 @@ def run_kafka_multi(dataset: str, seed: int, delay: int, methods: list[str]) -> 
                                 st["clf"] = tree.HoeffdingTreeClassifier()
                                 st["det"] = st["det_fn"]()
                 elif kind == "pool":
-                    obj = st["obj"]
+                    obj, trk = st["obj"], st["trk"]
                     if delay <= 0:
                         _, e, _ = obj.step(t, x, y)
                         errs[m].append(e)
+                        if not obj._in_probe:
+                            trk.record_label(obj.active_concept_id, true_c)
+                        trk.check(t, true_c)
                     else:
                         errs[m].append(0 if obj.active_model.predict_one(x) == y else 1)
-                        st["q"].append((t, x, y))
+                        st["q"].append((t, x, y, true_c))
                         if len(st["q"]) > delay:
-                            _, dx, dy = st["q"].popleft()
+                            _, dx, dy, dc = st["q"].popleft()
                             obj.step(t, dx, dy)
+                            if not obj._in_probe:
+                                trk.record_label(obj.active_concept_id, dc)
+                            trk.check(t, true_c)
                 else:
-                    obj = st["obj"]
+                    obj, trk = st["obj"], st["trk"]
                     if delay <= 0:
                         _, e, _ = obj.step(t, x, y)
                         errs[m].append(e)
+                        if not obj._in_probe:
+                            trk.record_label(obj.active_concept_id, true_c)
+                        trk.check(t, true_c)
                     else:
                         yp, _, cid = obj.observe_and_predict(t, x)
                         errs[m].append(0 if yp == y else 1)
-                        st["q"].append((t, x, y, cid))
+                        trk.check(t, true_c)
+                        st["q"].append((t, x, y, cid, true_c))
                         if len(st["q"]) > delay:
-                            et, dx, dy, ecid = st["q"].popleft()
+                            et, dx, dy, ecid, dc = st["q"].popleft()
                             obj.update_delayed_label(t, et, dx, dy, ecid)
+                            if et < obj.last_proactive_switch_t:
+                                trk.record_label(ecid, dc)
+                            elif not obj._in_probe and not obj._in_verify:
+                                trk.record_label(obj.active_concept_id, dc)
+                            trk.check(t, true_c)
                 tsec[m] += time.perf_counter() - t0
     finally:
         c.close()
 
     n = len(errs[methods[0]])
-    rec_dps = dps[2:] if len(dps) >= 4 else (dps[-1:] if dps else [])
+    rec_dps = _recurring_drifts(dataset, dps)
     rows: list[dict[str, Any]] = []
     for m in methods:
         st = runners[m]
-        alarms = st["alarms"] if st["kind"] == "base" else st["obj"].alarms
-        reuses = 0 if st["kind"] == "base" else st["obj"].pool_reuses
-        psize = 0 if st["kind"] == "base" else len(st["obj"].pool)
-        pro_sw = 0 if st["kind"] != "sgp" else st["obj"].proactive_switches
+        kind = st["kind"]
+        alarms = [] if kind == "oracle" else (st["alarms"] if kind == "base" else st["obj"].alarms)
+        reuses = 0 if kind in ("oracle", "base") else st["obj"].pool_reuses
+        psize = 0 if kind in ("oracle", "base") else len(st["obj"].pool)
+        pro_sw = 0 if kind != "sgp" else st["obj"].proactive_switches
+        v_conf = 0 if kind != "sgp" else st["obj"].verify_confirmed
+        v_roll = 0 if kind != "sgp" else st["obj"].verify_rollbacks
+        v_spwn = 0 if kind != "sgp" else st["obj"].verify_spawns
 
-        ev = metrics.evaluate_alarms(dps, alarms) if dps else {"M1": 0.0, "TDR": 0.0, "FAR": 1.0, "MTD_norm": 1.0, "false": len(alarms)}
+        ev = metrics.evaluate_alarms(dps, alarms) if (dps and kind != "oracle") else {"M1": 0.0, "TDR": 0.0, "FAR": 0.0, "MTD_norm": 0.0, "false": len(alarms)}
         acc = 1.0 - float(np.mean(errs[m]))
-        if dps:
-            post = 1.0 - float(np.mean([errs[m][i] for dp in dps for i in range(dp - 1, min(dp - 1 + 500, n))]))
-            rpost = 1.0 - float(np.mean([errs[m][i] for dp in rec_dps for i in range(dp - 1, min(dp - 1 + 500, n))]))
-        else:
-            post = rpost = acc
+        post = 1.0 - float(np.mean([errs[m][i] for dp in dps for i in range(dp - 1, min(dp - 1 + 500, n))])) if dps else acc
+        rpost = 1.0 - float(np.mean([errs[m][i] for dp in rec_dps for i in range(dp - 1, min(dp - 1 + 500, n))])) if rec_dps else float("nan")
+        dw_acc = 1.0 - float(np.mean([errs[m][i] for dp in rec_dps for i in range(dp - 1, min(dp - 1 + delay, n))])) if (delay > 0 and rec_dps) else float("nan")
+        trap_500 = 1.0 - float(np.mean(errs[m][8999:9499])) if dataset == "RBF_Trap" else float("nan")
+        trap_1000 = 1.0 - float(np.mean(errs[m][8999:9999])) if dataset == "RBF_Trap" else float("nan")
+        rec_1000 = 1.0 - float(np.mean(errs[m][53363:54363])) if dataset == "Ins_Reocc_Bal" else float("nan")
+
+        # Direct reactivation precision / recall / lead time
+        react_evs = [e for e in st["trk"].events if e["type"] in ("supervised", "proactive")] if "trk" in st else []
+        tp = sum(1 for e in react_evs if e["correct"])
+        fp = sum(1 for e in react_evs if not e["correct"])
+        pro_evs = [e for e in react_evs if e["type"] == "proactive"]
+        pro_tp = sum(1 for e in pro_evs if e["correct"])
+        pro_fp = sum(1 for e in pro_evs if not e["correct"])
+        prec = tp / (tp + fp) if (tp + fp) > 0 else float("nan")
+
+        recalled, pre_lab = 0, 0
+        leads: list[int] = []
+        for dp in rec_dps:
+            matched = [e for e in react_evs if e["correct"] and dp <= e["t"] <= dp + 1000]
+            if matched:
+                recalled += 1
+                if delay > 0 and matched[0]["t"] < dp + delay:
+                    pre_lab += 1
+                    leads.append((dp + delay) - matched[0]["t"])
+        rec_rate = recalled / len(rec_dps) if rec_dps else float("nan")
+
+        def _r(v: float, nd: int = 4):
+            return "" if (isinstance(v, float) and math.isnan(v)) else round(v, nd)
 
         rows.append(
             {
@@ -210,10 +342,25 @@ def run_kafka_multi(dataset: str, seed: int, delay: int, methods: list[str]) -> 
                 "false_alarms": int(ev["false"]),
                 "accuracy": round(acc, 4),
                 "post_drift_acc": round(post, 4),
-                "rec_post_acc": round(rpost, 4),
+                "rec_post_acc": _r(rpost),
+                "delay_win_acc": _r(dw_acc),
+                "trap_500_acc": _r(trap_500),
+                "trap_1000_acc": _r(trap_1000),
+                "rec_1000_acc": _r(rec_1000),
                 "pool_reuses": int(reuses),
                 "pool_size": int(psize),
+                "react_tp": int(tp),
+                "react_fp": int(fp),
+                "react_prec": _r(prec),
+                "react_rec": _r(rec_rate),
                 "proactive_switches": int(pro_sw),
+                "pro_tp": int(pro_tp),
+                "pro_fp": int(pro_fp),
+                "pre_label_tp": int(pre_lab),
+                "mean_lead": round(float(np.mean(leads)), 1) if leads else 0.0,
+                "verify_conf": int(v_conf),
+                "verify_roll": int(v_roll),
+                "verify_spwn": int(v_spwn),
                 "avg_latency_us": round((tsec[m] / n) * 1e6, 2),
             }
         )
@@ -221,37 +368,49 @@ def run_kafka_multi(dataset: str, seed: int, delay: int, methods: list[str]) -> 
 
 
 def run_memory_profile() -> list[dict[str, Any]]:
-    """Separate clean tracemalloc peak memory measurement (KB) decoupled from latency timing."""
+    """Separate clean tracemalloc peak memory measurement (KB) including d=200 pending queue."""
     rows: list[dict[str, Any]] = []
-    for ds in ("Sine_Reocc", "RBF_Reocc", "Ins_Reocc_Bal"):
+    for ds, delay in (("Sine_Reocc", 0), ("RBF_Reocc", 0), ("RBF_Reocc", 200), ("Ins_Reocc_Bal", 0), ("Ins_Reocc_Bal", 200)):
         stream, _ = _iter_dataset(ds, 42)
         data = list(stream)
         for m in ("DDM", "ErrorPool", "CentroidPool", "SGP"):
             tracemalloc.start()
+            q = deque(maxlen=max(delay + 16, 1000))
             if m == "DDM":
                 clf, det = tree.HoeffdingTreeClassifier(), drift.binary.DDM()
                 for t, x, y, _, _ in data:
                     e = 0 if clf.predict_one(x) == y else 1
-                    clf.learn_one(x, y)
-                    det.update(e)
+                    if delay == 0:
+                        clf.learn_one(x, y)
+                        det.update(e)
+                    else:
+                        q.append((x, y, e))
+                        if len(q) > delay:
+                            dx, dy, de = q.popleft()
+                            clf.learn_one(dx, dy)
+                            det.update(de)
                     if det.drift_detected:
-                        clf = tree.HoeffdingTreeClassifier()
-                        det = drift.binary.DDM()
-            elif m == "ErrorPool":
-                obj = ErrorPoolClassifier()
-                for t, x, y, _, _ in data:
-                    obj.step(t, x, y)
-            elif m == "CentroidPool":
-                obj = CentroidPoolClassifier()
-                for t, x, y, _, _ in data:
-                    obj.step(t, x, y)
+                        clf, det = tree.HoeffdingTreeClassifier(), drift.binary.DDM()
             else:
-                obj = CEPPoolClassifier()
+                obj = ErrorPoolClassifier() if m == "ErrorPool" else (CentroidPoolClassifier() if m == "CentroidPool" else CEPPoolClassifier())
                 for t, x, y, _, _ in data:
-                    obj.step(t, x, y)
+                    if delay == 0:
+                        obj.step(t, x, y)
+                    elif m == "SGP":
+                        _, _, cid = obj.observe_and_predict(t, x)
+                        q.append((t, x, y, cid))
+                        if len(q) > delay:
+                            et, dx, dy, ecid = q.popleft()
+                            obj.update_delayed_label(t, et, dx, dy, ecid)
+                    else:
+                        obj.active_model.predict_one(x)
+                        q.append((t, x, y))
+                        if len(q) > delay:
+                            _, dx, dy = q.popleft()
+                            obj.step(t, dx, dy)
             _, peak_b = tracemalloc.get_traced_memory()
             tracemalloc.stop()
-            rows.append({"dataset": ds, "samples": len(data), "method": m, "peak_memory_kb": round(peak_b / 1024.0, 1)})
+            rows.append({"dataset": ds, "delay": delay, "samples": len(data), "method": m, "peak_memory_kb": round(peak_b / 1024.0, 1)})
     return rows
 
 
@@ -269,42 +428,62 @@ def main() -> None:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     seeds = [42, 43, 44, 45, 46]
 
-    # 1. Đòn 1 + Đòn 3: RBF_Reocc (15-feat, 4-class, 5 seeds) across d in {0, 50, 200, 500}
+    # 1. RBF_Reocc (5 seeds, d in {0, 50, 200, 500}) over live Kafka
     print("=== [1/4] RBF_Reocc (5 seeds, d=0,50,200,500) over Live Kafka ===")
     rbf_rows: list[dict[str, Any]] = []
+    rbf_methods = ["Oracle", "DDM", "ADWIN", "ErrorPool", "CentroidPool", "SGP-NoProact", "SGP-NoVerify", "SGP", "SGP-ADWIN"]
     for d in (0, 50, 200, 500):
         for s in seeds:
-            rbf_rows.extend(run_kafka_multi("RBF_Reocc", s, d, ["DDM", "ADWIN", "ErrorPool", "CentroidPool", "SGP-NoProact", "SGP", "SGP-ADWIN"]))
+            rbf_rows.extend(run_kafka_multi("RBF_Reocc", s, d, rbf_methods))
         print(f"  Completed RBF_Reocc d={d}")
     _write_csv(RESULTS_DIR / "don1_delay_rbf.csv", rbf_rows)
 
-    # 2. Đòn 2: Detector-Agnostic SGP-DDM & SGP-ADWIN on Real-World INSECTS + Elec2
-    print("=== [2/4] Detector-Agnostic Real-World INSECTS + Elec2 over Live Kafka ===")
+    # 2. Adversarial & Boundary Suite: RBF_Trap, RBF_Virtual, Agrawal_NonRec, Sine_Reocc over live Kafka
+    print("=== [2/4] Adversarial & Boundary Benchmarks (RBF_Trap, RBF_Virtual, Agrawal_NonRec, Sine_Reocc) ===")
+    adv_rows: list[dict[str, Any]] = []
+    for d in (0, 200, 500):
+        for s in seeds:
+            adv_rows.extend(run_kafka_multi("RBF_Trap", s, d, ["Oracle", "DDM", "ADWIN", "ErrorPool", "SGP-NoProact", "SGP-NoVerify", "SGP", "SGP-ADWIN-NoVerify", "SGP-ADWIN"]))
+        print(f"  Completed RBF_Trap d={d}")
+    for d in (0, 200, 500):
+        for s in seeds:
+            adv_rows.extend(run_kafka_multi("RBF_Virtual", s, d, ["DDM", "ADWIN", "CentroidPool", "SGP-NoProact", "SGP-NoVerify", "SGP", "SGP-ADWIN"]))
+        print(f"  Completed RBF_Virtual d={d}")
+    for d in (0, 200):
+        for s in seeds:
+            adv_rows.extend(run_kafka_multi("Agrawal_NonRec", s, d, ["DDM", "ErrorPool", "CentroidPool", "SGP-NoProact", "SGP"]))
+        print(f"  Completed Agrawal_NonRec d={d}")
+    for d in (0, 200, 500):
+        for s in seeds:
+            adv_rows.extend(run_kafka_multi("Sine_Reocc", s, d, ["Oracle", "DDM", "ADWIN", "ErrorPool", "CentroidPool", "SGP-NoProact", "SGP", "SGP-ADWIN"]))
+        print(f"  Completed Sine_Reocc d={d}")
+    _write_csv(RESULTS_DIR / "stage3_trap_virtual_nonrec.csv", adv_rows)
+
+    # 3. Real-World INSECTS + Elec2 (d=0) and Ins_Reocc_Bal (d=200) over live Kafka
+    print("=== [3/4] Real-World INSECTS + Elec2 (d=0, 200) over Live Kafka ===")
     det_rows: list[dict[str, Any]] = []
     for ds in ("Ins_Reocc_Bal", "Ins_Abr_Bal", "Ins_Grad_Bal", "Elec2"):
         det_rows.extend(run_kafka_multi(ds, 42, 0, ["DDM", "SGP", "ADWIN", "SGP-ADWIN", "ErrorPool", "CentroidPool"]))
         print(f"  Completed {ds} d=0")
-    # Also Ins_Reocc_Bal at d=200 for delayed real-world comparison
-    det_rows.extend(run_kafka_multi("Ins_Reocc_Bal", 42, 200, ["DDM", "SGP", "ADWIN", "SGP-ADWIN", "ErrorPool", "CentroidPool"]))
+    det_rows.extend(
+        run_kafka_multi(
+            "Ins_Reocc_Bal",
+            42,
+            200,
+            ["DDM", "ADWIN", "ErrorPool", "CentroidPool", "SGP-NoProact", "SGP-NoVerify", "SGP", "SGP-ADWIN-NoVerify", "SGP-ADWIN"],
+        )
+    )
     print("  Completed Ins_Reocc_Bal d=200")
     _write_csv(RESULTS_DIR / "don2_detector_agnostic.csv", det_rows)
 
-    # 3. Đòn 3: Sine_Reocc Pool-vs-Pool (5 seeds, d=0, 200)
-    print("=== [3/4] Sine_Reocc Pool-vs-Pool (5 seeds, d=0,200) over Live Kafka ===")
-    sine_rows: list[dict[str, Any]] = []
-    for d in (0, 200):
-        for s in seeds:
-            sine_rows.extend(run_kafka_multi("Sine_Reocc", s, d, ["DDM", "ErrorPool", "CentroidPool", "SGP"]))
-    _write_csv(RESULTS_DIR / "don3_pool_sine.csv", sine_rows)
-
-    # 4. Separate Clean Memory Profiling
-    print("=== [4/4] Clean Memory Footprint Profile (KB) ===")
+    # 4. Separate Clean Memory Profile (including M_total with d=200 pending queue)
+    print("=== [4/4] Clean Memory Footprint Profile (KB, d=0 and d=200) ===")
     mem_rows = run_memory_profile()
     _write_csv(RESULTS_DIR / "don3_memory_profile.csv", mem_rows)
     for r in mem_rows:
-        print(f"  {r['dataset']:13s} | {r['method']:12s} | {r['peak_memory_kb']:6.1f} KB")
+        print(f"  {r['dataset']:13s} d={r['delay']:3d} | {r['method']:12s} | {r['peak_memory_kb']:6.1f} KB")
 
-    print("\n[LEVEL 3 KAFKA BENCHMARKS COMPLETE]")
+    print("\n[STAGE 3 LIVE KAFKA BENCHMARKS COMPLETE]")
 
 
 if __name__ == "__main__":

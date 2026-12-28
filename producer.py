@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
 
+import numpy as np
 from confluent_kafka import Producer
 from river import datasets
 
@@ -85,6 +86,54 @@ def _iter_synthetic_stream(
                 )
             )
             for c in range(3)
+        ]
+    elif dataset == "RBF_Trap":
+        # Adversarial P(X)-collision trap:
+        # 0..3k: (P0, f0)=C0 | 3k..6k: (P1, f1)=C1 | 6k..9k: (P0, f0)=C0 (true recur)
+        # 9k..12k: (P1, (f1+1)%4)=C2 (TRAP: P1(X) recurs but P(Y|X) flipped!)
+        s0 = iter(datasets.synth.RandomRBF(seed_model=seed * 10 + 1, seed_sample=seed + 100, n_classes=4, n_features=15, n_centroids=20))
+        s1 = iter(datasets.synth.RandomRBF(seed_model=seed * 10 + 2, seed_sample=seed + 200, n_classes=4, n_features=15, n_centroids=20))
+        sorted_dps = sorted(drift_points) if len(drift_points) >= 3 else [3000, 6000, 9000]
+        d1, d2, d3 = sorted_dps[0], sorted_dps[1], sorted_dps[2]
+        for t in range(1, total_samples + 1):
+            if t < d1:
+                x, y = next(s0)
+                concept = 0
+            elif t < d2:
+                x, y = next(s1)
+                concept = 1
+            elif t < d3:
+                x, y = next(s0)
+                concept = 0
+            else:
+                x, y = next(s1)
+                y = (int(y) + 1) % 4
+                concept = 2
+            yield t, x, int(y), (t in drift_set), concept
+        return
+    elif dataset == "RBF_Virtual":
+        # Pure virtual drift: P(X) cycles across 3 15-D Gaussian clusters (0->1->2->0->1->2),
+        # while the 4-class linear decision boundary P(Y|X) remains 100% invariant (concept=0).
+        np_rng = np.random.default_rng(seed)
+        n_features = 15
+        W = np_rng.normal(0.0, 1.0, size=(4, n_features))
+        means = [np_rng.uniform(-1.5, 1.5, size=n_features) for _ in range(3)]
+        stds = [np_rng.uniform(0.5, 1.2, size=n_features) for _ in range(3)]
+        px_regime = 0
+        for t in range(1, total_samples + 1):
+            if t in drift_set:
+                px_regime = (px_regime + 1) % 3
+            xv = np_rng.normal(means[px_regime], stds[px_regime])
+            y = int(np.argmax(W @ xv))
+            x = {f"f{i}": float(xv[i]) for i in range(n_features)}
+            yield t, x, y, (t in drift_set), 0
+        return
+    elif dataset == "Agrawal_NonRec":
+        # Strictly non-recurring Agrawal cycling 4 distinct functions (0 -> 2 -> 4 -> 6)
+        funcs = [0, 2, 4, 6]
+        streams = [
+            iter(datasets.synth.Agrawal(classification_function=f, seed=seed + i * 1000))
+            for i, f in enumerate(funcs)
         ]
     else:
         raise ValueError(f"Unsupported synthetic dataset: {dataset}")
@@ -223,7 +272,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "Sine_Reocc",
             "Sine_Multi",
             "Agrawal_Abr",
+            "Agrawal_NonRec",
             "RBF_Reocc",
+            "RBF_Trap",
+            "RBF_Virtual",
             "Ins_Abr_Bal",
             "Ins_Grad_Bal",
             "Ins_Reocc_Bal",
