@@ -15,10 +15,13 @@ post-adaptation cooldown window to suppress transient repeated alarms.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from river import drift, tree
+
+_UNSET = object()
 
 
 class EWMAStat:
@@ -193,6 +196,7 @@ class PoolEntry:
     created_at: int
     last_used: int
     usage_count: int = 1
+    self_dist: RunningStat = field(default_factory=RunningStat)
 
 
 class CEPPoolClassifier:
@@ -222,6 +226,7 @@ class CEPPoolClassifier:
         proactive_cooldown: int = 300,
         verify_proactive: bool = True,
         verify_size: int = 80,
+        max_alarm_history: int | None = None,
     ) -> None:
         self.model_factory = model_factory or tree.HoeffdingTreeClassifier
         self.detector_factory = detector_factory or drift.binary.DDM
@@ -245,6 +250,7 @@ class CEPPoolClassifier:
         self.proactive_cooldown = proactive_cooldown
         self.verify_proactive = verify_proactive
         self.verify_size = verify_size
+        self.max_alarm_history = max_alarm_history
 
         self.active_model = self.model_factory()
         self.active_gene = StatisticalGene(use_global_gene, use_local_gene)
@@ -253,13 +259,18 @@ class CEPPoolClassifier:
         self.detector = self.detector_factory()
 
         self.pool: list[PoolEntry] = []
-        self.alarms: list[int] = []
+        self.alarms: list[int] | deque[int] = (
+            deque(maxlen=max_alarm_history) if max_alarm_history is not None else []
+        )
         self.pool_reuses: int = 0
         self.evictions: int = 0
         self.proactive_switches: int = 0
         self.verify_confirmed: int = 0
         self.verify_rollbacks: int = 0
         self.verify_spawns: int = 0
+        self.stale_labels_routed: int = 0
+        self.stale_labels_dropped: int = 0
+        self.stale_labels_misrouted: int = 0
 
         # Optional post-adaptation cooldown (0 by default with asymmetric warm-start reset)
         self._cooldown_remaining: int = 0
@@ -280,12 +291,12 @@ class CEPPoolClassifier:
         self._labeled_n: int = 0
         self._unlab_stats: dict[str, EWMAStat] = {}
         self._active_self_dist = RunningStat()
-        self._self_dist_by_cid: dict[int, RunningStat] = {0: self._active_self_dist}
         self._pro_cand_cid: int | None = None
         self._pro_streak: int = 0
         self._pro_cd_rem: int = 0
         self._pro_blocked_cids: set[int] = set()
         self.last_proactive_switch_t: int = -1
+        self.last_switch_t: int = -1
 
         # Tentative proactive switch verification state (breaks Reset-Blindness Trap)
         self._in_verify: bool = False
@@ -306,7 +317,8 @@ class CEPPoolClassifier:
         self.pool.append(entry)
         if self.enable_elimination and len(self.pool) > self.max_pool_size:
             lru_idx = min(range(len(self.pool)), key=lambda i: self.pool[i].last_used)
-            self.pool.pop(lru_idx)
+            evicted = self.pool.pop(lru_idx)
+            self._pro_blocked_cids.discard(evicted.concept_id)
             self.evictions += 1
 
     def _archive_active(self, t: int) -> None:
@@ -320,6 +332,7 @@ class CEPPoolClassifier:
                 created_at=t,
                 last_used=t,
                 usage_count=1,
+                self_dist=self._active_self_dist,
             )
         )
 
@@ -359,7 +372,6 @@ class CEPPoolClassifier:
         # Asymmetric detector reset:
         # - On reuse: clean reset so DDM's built-in warm-start avoids p_min ~= 0 alarm cascades
         # - On spawn: warm-start DDM with shadow probe errors so error statistics stay continuous
-        self._self_dist_by_cid[self.active_concept_id] = self._active_self_dist
         self.detector = self.detector_factory()
         if best_idx is not None:
             reused = self.pool.pop(best_idx)
@@ -368,6 +380,7 @@ class CEPPoolClassifier:
             self.active_model = reused.model
             self.active_gene = reused.gene
             self.active_concept_id = reused.concept_id
+            self._active_self_dist = reused.self_dist
             self.pool_reuses += 1
             for px, py in self._probe_buffer:
                 self.active_model.learn_one(px, py)
@@ -377,12 +390,12 @@ class CEPPoolClassifier:
             self.active_gene = self._probe_gene
             self.active_concept_id = self.next_concept_id
             self.next_concept_id += 1
+            self._active_self_dist = RunningStat()
             for pe in self._shadow_err_seq:
                 self.detector.update(pe)
 
-        self._active_self_dist = self._self_dist_by_cid.get(self.active_concept_id, RunningStat())
-        self._self_dist_by_cid[self.active_concept_id] = self._active_self_dist
         self._pro_blocked_cids.clear()
+        self.last_switch_t = t
 
         self._in_probe = False
         self._probe_buffer = []
@@ -466,7 +479,6 @@ class CEPPoolClassifier:
                             # Pop target FIRST so archiving outgoing model can never evict target
                             self.alarms.append(t)
                             reused = self.pool.pop(best_idx)
-                            self._self_dist_by_cid[self.active_concept_id] = self._active_self_dist
                             prev_entry = PoolEntry(
                                 model=self.active_model,
                                 gene=self.active_gene,
@@ -474,17 +486,17 @@ class CEPPoolClassifier:
                                 created_at=t,
                                 last_used=t,
                                 usage_count=1,
+                                self_dist=self._active_self_dist,
                             )
                             reused.last_used = t
                             reused.usage_count += 1
                             self.active_model = reused.model
                             self.active_gene = reused.gene
                             self.active_concept_id = reused.concept_id
-                            self._active_self_dist = self._self_dist_by_cid.get(
-                                reused.concept_id, RunningStat()
-                            )
+                            self._active_self_dist = reused.self_dist
                             self.proactive_switches += 1
                             self.last_proactive_switch_t = t
+                            self.last_switch_t = t
                             self.detector = self.detector_factory()
                             self._pro_cand_cid = None
                             self._pro_streak = 0
@@ -525,23 +537,26 @@ class CEPPoolClassifier:
                 self._active_self_dist.update(self._unlab_global_distance(self.active_gene))
 
         if self._in_verify:
-            # Before sufficient verification labels arrive, predict using the tentative candidate.
-            # Once >= 15 verification labels have been observed, switch predictions immediately
-            # to whichever of {cand, prev, shadow} has lowest error so traps stop bleeding early.
+            # Preserve exact prediction provenance: return the concept_id of the model that
+            # actually produced best_pred (-1 denotes the transient shadow model).
             if self._verify_count < 15:
                 return self.active_model.predict_one(x), proactive_drifted, self.active_concept_id
             assert self._tent_prev_entry is not None
             best_pred = self.active_model.predict_one(x)
+            best_cid = self.active_concept_id
             best_err = self._tent_cand_errors
             if self._tent_prev_errors < best_err:
                 best_err = self._tent_prev_errors
                 best_pred = self._tent_prev_entry.model.predict_one(x)
+                best_cid = self._tent_prev_entry.concept_id
             if self._tent_shadow_errors < best_err:
                 best_pred = self._tent_shadow_model.predict_one(x)
-            return best_pred, proactive_drifted, self.active_concept_id
+                best_cid = -1
+            return best_pred, proactive_drifted, best_cid
 
         if self._in_probe:
             best_pred = self._shadow_model.predict_one(x)
+            best_cid = -1
             best_err_so_far = self._shadow_errors
             for idx, entry in enumerate(self.pool):
                 if entry.concept_id == self._excluded_concept_id:
@@ -549,7 +564,8 @@ class CEPPoolClassifier:
                 if self._pool_probe_errors[idx] < best_err_so_far:
                     best_err_so_far = self._pool_probe_errors[idx]
                     best_pred = entry.model.predict_one(x)
-            return best_pred, proactive_drifted, self.active_concept_id
+                    best_cid = entry.concept_id
+            return best_pred, proactive_drifted, best_cid
 
         return self.active_model.predict_one(x), proactive_drifted, self.active_concept_id
 
@@ -565,7 +581,7 @@ class CEPPoolClassifier:
 
         prev_entry = self._tent_prev_entry
         cand_entry = self._tent_cand_entry
-        # In verification, cand/prev only need to match or beat the cold-start shadow tree;
+        # In verification, cand only needs to match or beat the cold-start shadow tree;
         # genuine traps (flipped P(Y|X)) fail by a wide margin (err_cand >> err_sh).
         sh_limit = self._tent_shadow_errors
 
@@ -576,6 +592,7 @@ class CEPPoolClassifier:
             self.active_model = cand_entry.model
             self.active_gene = cand_entry.gene
             self.active_concept_id = cand_entry.concept_id
+            self._active_self_dist = cand_entry.self_dist
             for vx, vy in self._verify_buffer:
                 self.active_model.learn_one(vx, vy)
                 self.active_gene.update(vx, vy)
@@ -586,11 +603,12 @@ class CEPPoolClassifier:
             self._tent_prev_errors < self._tent_cand_errors
             and self._tent_prev_errors <= self.safety_ratio * self._tent_shadow_errors
         ):
-            # Case 2: ROLLBACK to previous model; return cand uncorrupted to pool and block ping-pong
+            # Case 2: ROLLBACK to previous model; return cand uncorrupted to pool and keep cand blocked
             self._insert_pool_entry(cand_entry)
             self.active_model = prev_entry.model
             self.active_gene = prev_entry.gene
             self.active_concept_id = prev_entry.concept_id
+            self._active_self_dist = prev_entry.self_dist
             for vx, vy in self._verify_buffer:
                 self.active_model.learn_one(vx, vy)
                 self.active_gene.update(vx, vy)
@@ -598,21 +616,22 @@ class CEPPoolClassifier:
             self._pro_blocked_cids.add(cand_entry.concept_id)
         else:
             # Case 3: REJECT & SPAWN fresh shadow model; return both cand and prev uncorrupted
-            # and block cand_cid for this newly spawned regime to avoid P(X)-collision ping-pong.
+            # and keep cand_cid blocked for this newly spawned regime to prevent P(X)-collision ping-pong.
             self._insert_pool_entry(cand_entry)
             self._insert_pool_entry(prev_entry)
             self.active_model = self._tent_shadow_model
             self.active_gene = self._verify_gene
             self.active_concept_id = self.next_concept_id
             self.next_concept_id += 1
+            self._active_self_dist = RunningStat()
             for pe in self._tent_shadow_err_seq:
                 self.detector.update(pe)
             self.verify_spawns += 1
             self._pro_blocked_cids = {cand_entry.concept_id}
 
-        self._active_self_dist = self._self_dist_by_cid.get(self.active_concept_id, RunningStat())
-        self._self_dist_by_cid[self.active_concept_id] = self._active_self_dist
-        self._pro_blocked_cids.clear()
+        # Keep blocked set strictly bounded to IDs currently present in the pool
+        pool_cids = {e.concept_id for e in self.pool}
+        self._pro_blocked_cids &= pool_cids
 
         self._in_verify = False
         self._verify_count = 0
@@ -623,30 +642,52 @@ class CEPPoolClassifier:
         self._tent_shadow_model = None
         self._tent_shadow_err_seq = []
 
+    def _route_stale_label(self, emit_cid: int, x: dict[str, Any], y: Any) -> bool:
+        """Route a stale label strictly to its originating concept, or drop if evicted/transient."""
+        if emit_cid < 0:
+            self.stale_labels_dropped += 1
+            return False
+        if self._tent_prev_entry is not None and self._tent_prev_entry.concept_id == emit_cid:
+            self._tent_prev_entry.model.learn_one(x, y)
+            self._tent_prev_entry.gene.update(x, y)
+            self.stale_labels_routed += 1
+            return True
+        for entry in self.pool:
+            if entry.concept_id == emit_cid:
+                entry.model.learn_one(x, y)
+                entry.gene.update(x, y)
+                self.stale_labels_routed += 1
+                return True
+        if self.active_concept_id == emit_cid and not self._in_verify and not self._in_probe:
+            self.active_model.learn_one(x, y)
+            self.active_gene.update(x, y)
+            self.stale_labels_routed += 1
+            return True
+        # Originating concept was evicted (or currently frozen candidate): drop safely, never misroute
+        self.stale_labels_dropped += 1
+        return False
+
     def update_delayed_label(
-        self, t_now: int, emit_t: int, x: dict[str, Any], y: Any, emit_cid: int
+        self,
+        t_now: int,
+        emit_t: int,
+        x: dict[str, Any],
+        y: Any,
+        emit_cid: int,
+        emit_pred: Any = _UNSET,
     ) -> bool:
         """Process a delayed label arriving at t_now for an event emitted at emit_t.
 
-        Concept-consistent stale-label isolation: if emit_t < last_proactive_switch_t,
-        route the stale label back to its originating concept (tentative previous entry,
-        archived pool entry, or active model if rolled back) instead of poisoning the
-        newly activated model or its supervised detector.
+        1. Stale-label isolation: labels emitted before the latest proactive switch (emit_t < last_proactive_switch_t)
+           are strictly routed back to emit_cid or explicitly dropped if evicted—never entering verification or active step.
+        2. Verification window: post-switch labels (emit_t >= last_proactive_switch_t) score {cand, prev, shadow}
+           while keeping cand and prev frozen.
+        3. Historical prequential error: when emit_pred is supplied in normal mode, the detector receives the true
+           event-time prediction error e_emit = I(emit_pred != y), NOT a re-predicted arrival-time error.
         """
         self._labeled_n += 1
         if emit_t < self.last_proactive_switch_t:
-            if self._tent_prev_entry is not None and self._tent_prev_entry.concept_id == emit_cid:
-                self._tent_prev_entry.model.learn_one(x, y)
-                self._tent_prev_entry.gene.update(x, y)
-                return False
-            for entry in self.pool:
-                if entry.concept_id == emit_cid:
-                    entry.model.learn_one(x, y)
-                    entry.gene.update(x, y)
-                    return False
-            if self.active_concept_id == emit_cid and not self._in_verify:
-                self.active_model.learn_one(x, y)
-                self.active_gene.update(x, y)
+            self._route_stale_label(emit_cid, x, y)
             return False
 
         if self._in_verify:
@@ -669,11 +710,27 @@ class CEPPoolClassifier:
                 self._finalize_verify(t_now)
             return False
 
-        _, _, drifted = self.step(t_now, x, y)
+        # Outside verification: if label was emitted before a supervised switch by a different concept,
+        # route stale label back to its originator instead of updating the wrong active model/detector.
+        if (
+            not self._in_probe
+            and emit_t < self.last_switch_t
+            and emit_cid != self.active_concept_id
+        ):
+            self._route_stale_label(emit_cid, x, y)
+            return False
+
+        _, _, drifted = self.step(t_now, x, y, emit_pred=emit_pred)
         return drifted
 
-    def step(self, t: int, x: dict[str, Any], y: Any) -> tuple[Any, int, bool]:
-        """Prequential predict -> evaluate -> learn step."""
+    def step(
+        self, t: int, x: dict[str, Any], y: Any, emit_pred: Any = _UNSET
+    ) -> tuple[Any, int, bool]:
+        """Prequential predict -> evaluate -> learn step.
+
+        When emit_pred is passed (delayed feedback), the supervised detector receives the
+        original event-time error e_emit = I(emit_pred != y) rather than re-predicting at arrival.
+        """
         if self._in_probe:
             best_pred = self._shadow_model.predict_one(x)
             best_err_so_far = self._shadow_errors
@@ -704,8 +761,8 @@ class CEPPoolClassifier:
 
             return best_pred, error, False
 
-        # Normal operating mode
-        y_pred = self.active_model.predict_one(x)
+        # Normal operating mode: use true event-time prediction error e_emit when supplied
+        y_pred = self.active_model.predict_one(x) if emit_pred is _UNSET else emit_pred
         error = 0 if y_pred == y else 1
         self.active_model.learn_one(x, y)
         self.active_gene.update(x, y)

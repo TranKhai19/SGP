@@ -275,7 +275,7 @@ def main() -> None:
     method_time_sec: dict[str, float] = {m: 0.0 for m in method_names}
 
     # Bounded delayed-feedback FIFO queues per method (explicit M_pending cap)
-    delay_queues: dict[str, deque[tuple[int, dict[str, Any], Any, int]]] = {
+    delay_queues: dict[str, deque[tuple[Any, ...]]] = {
         m: deque(maxlen=max(args.max_pending, 1)) for m in method_names
     }
 
@@ -286,7 +286,10 @@ def main() -> None:
         "delay": args.delay if args.delay is not None else 0,
     }
     drift_points: list[int] = []
-    log_rows: list[dict[str, Any]] = []
+    log_writer: csv.DictWriter | None = None
+    log_file = None
+    log_path: Path | None = None
+    sample_count = 0
     last_drift_t: int | None = None
     post_drift_window = 500
 
@@ -407,10 +410,12 @@ def main() -> None:
                 cep_pred, pro_drifted, cep_cid = cep.observe_and_predict(t, x)
                 cep_err = 0 if cep_pred == y else 1
                 cep_drifted = pro_drifted
-                delay_queues[cep_label].append((t, x, y, cep_cid))
+                delay_queues[cep_label].append((t, x, y, cep_pred, cep_cid))
                 if len(delay_queues[cep_label]) > eff_delay:
-                    emit_t, dx, dy, emit_cid = delay_queues[cep_label].popleft()
-                    sup_drifted = cep.update_delayed_label(t, emit_t, dx, dy, emit_cid)
+                    emit_t, dx, dy, emit_pred, emit_cid = delay_queues[cep_label].popleft()
+                    sup_drifted = cep.update_delayed_label(
+                        t, emit_t, dx, dy, emit_cid, emit_pred=emit_pred
+                    )
                     cep_drifted = cep_drifted or sup_drifted
 
             method_time_sec[cep_label] += time.perf_counter() - t0
@@ -427,9 +432,18 @@ def main() -> None:
             )
             row[f"{cep_label}_alarm"] = int(cep_drifted)
 
-            log_rows.append(row)
+            sample_count += 1
+            if not args.no_step_log:
+                if log_writer is None:
+                    log_path = results_dir / f"log_{run_meta['run_id']}.csv"
+                    log_file = log_path.open("w", encoding="utf-8", newline="")
+                    log_writer = csv.DictWriter(log_file, fieldnames=list(row.keys()))
+                    log_writer.writeheader()
+                log_writer.writerow(row)
 
     finally:
+        if log_file is not None:
+            log_file.close()
         if args.track_memory:
             _, peak_mem_bytes = tracemalloc.get_traced_memory()
             tracemalloc.stop()
@@ -437,19 +451,13 @@ def main() -> None:
             peak_mem_bytes = 0
         consumer.close()
 
-    if not log_rows:
+    if sample_count == 0:
         print("[CONSUMER] No data samples received. Exiting without writing CSV.")
         return
 
     peak_mem_mb = round(peak_mem_bytes / (1024 * 1024), 2)
-
-    # Write per-step log CSV
-    log_path = results_dir / f"log_{run_meta['run_id']}.csv"
-    if not args.no_step_log:
-        with log_path.open("w", encoding="utf-8", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=list(log_rows[0].keys()))
-            writer.writeheader()
-            writer.writerows(log_rows)
+    if log_path is None:
+        log_path = results_dir / f"log_{run_meta['run_id']}.csv"
 
     # Evaluate and append to summary CSV
     summary_path = results_dir / args.summary_file

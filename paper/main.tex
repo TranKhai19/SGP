@@ -30,15 +30,15 @@
 
 % Bold section and subsection headings
 \makeatletter
-\def\section{\@startsection{section}{1}{\z@}{1.25ex plus 1ex minus 0.4ex}%
-{0.50ex plus 0.55ex minus 0ex}{\normalfont\normalsize\bfseries\centering}}%
-\def\subsection{\@startsection{subsection}{2}{\z@}{1.10ex plus 0.75ex minus 0.4ex}%
-{0.32ex plus 0.38ex minus 0ex}{\normalfont\normalsize\bfseries\itshape}}%
+\def\section{\@startsection{section}{1}{\z@}{1.20ex plus 0.9ex minus 0.4ex}%
+{0.48ex plus 0.50ex minus 0ex}{\normalfont\normalsize\bfseries\centering}}%
+\def\subsection{\@startsection{subsection}{2}{\z@}{1.05ex plus 0.70ex minus 0.4ex}%
+{0.30ex plus 0.35ex minus 0ex}{\normalfont\normalsize\bfseries\itshape}}%
 \makeatother
 
 % Balanced IEEE-safe float spacing
-\setlength{\textfloatsep}{5.5pt plus 1.5pt minus 1.5pt}
-\setlength{\dbltextfloatsep}{6.5pt plus 1.5pt minus 1.5pt}
+\setlength{\textfloatsep}{5.0pt plus 1.5pt minus 1.5pt}
+\setlength{\dbltextfloatsep}{6.0pt plus 1.5pt minus 1.5pt}
 \setlength{\floatsep}{4.5pt plus 1.5pt minus 1.5pt}
 \setlength{\dblfloatsep}{4.5pt plus 1.5pt minus 1.5pt}
 \setlength{\abovecaptionskip}{2.5pt}
@@ -64,7 +64,7 @@ Email: \{tranduykhai, voducluat\}@dtu.edu.vn \quad (\textsuperscript{*}Correspon
 
 \begin{abstract}
 \normalfont
-Online classifiers deployed behind streaming brokers such as Apache Kafka face a core tension when concepts recur under delayed feedback ($d > 0$): reset-on-drift detectors discard converged specialists and remain blind across the label-delay gap, whereas naive unsupervised reactivation suffers a \emph{Reset-Blindness Trap} when $P(X)$ returns with altered $P(Y \mid X)$. We investigate a single thesis: under bounded memory (no historical sample replay, with bounded transient probe/verification buffers and a capped pending-label queue), Statistical-Gene Pool (\texttt{SGP}) can reliably reactivate previously learned classification models under delayed feedback whenever covariate shifts accompany recurrence, while preserving non-degradation when concepts do not recur or $P(X)$ is stationary. \texttt{SGP} pairs $O(F)$ marginal and class-conditional Welford genes with a probe-error safety gate, stale-label isolation, and \emph{Tentative Proactive Switching with Delayed-Label Verification and Rollback/Spawn}. Across live Kafka streams, \texttt{SGP} achieves $1.000$ reactivation precision and recall on $15$-feature \texttt{RBF\_Reocc} with $115$--$415$ samples of pre-label lead time, lifting delay-window accuracy by $+35.3$--$+44.5$ points over DDM at $d \in \{200, 500\}$ in $< 265$\,KB memory; escapes the adversarial \texttt{RBF\_Trap} ($+11.3$--$+12.1$ overall points over unverified switching) and real-world \texttt{Ins\_Reocc\_Bal} ($d = 200$, \texttt{SGP-ADWIN} $0.655$); and remains silent ($0$ false switches) under stationary-$P(X)$ pure real drift, which cannot be identified before labels arrive.
+Online classifiers behind streaming brokers such as Apache Kafka face a core tension when concepts recur under fixed delayed feedback ($d > 0$): reset-on-drift detectors discard converged specialists and stay blind across the delay window, whereas naive unsupervised reactivation suffers a \emph{Reset-Blindness Trap} when $P(X)$ returns with altered $P(Y \mid X)$. We test a single thesis: using no historical sample replay and bounded algorithm memory ($M_{\text{algorithm}}$), Statistical-Gene Pool (\texttt{SGP}) reactivates recurring classification models before delayed labels arrive when covariate shifts accompany recurrence, escapes the Reset-Blindness Trap via delayed-label verification, and avoids false proactive switching under evaluated non-recurring and stationary-$P(X)$ controls. \texttt{SGP} combines $O(F)$ marginal and class-conditional Welford genes, a probe-error safety gate, provenance-preserving stale-label isolation (feeding original event-time errors $e_{\text{emit}}$ to the detector), and \emph{Tentative Proactive Switching with Delayed-Label Verification and Rollback/Spawn}. Over live Kafka streams, \texttt{SGP} achieves $1.000$ reactivation precision and recall ($15/15$ recurring transitions over five seeds) on $15$-feature \texttt{RBF\_Reocc} with $119$--$413$ samples of lead time, lifting delay-window accuracy by $+30.0$--$+49.5$ points over Drift Detection Method (DDM) at $d \in \{200, 500\}$; recovers $+14.7$ overall points ($+48.7$ on the trap window) over unverified switching on adversarial \texttt{RBF\_Trap} ($d = 200$); stays flat in live algorithm RAM ($977 \rightarrow 1{,}062$\,KB across $50\text{k}$--$1\text{M}$ samples); and triggers $0$ false proactive switches under stationary-$P(X)$ pure real drift.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -72,76 +72,58 @@ recurring concept drift, delayed feedback, model pooling, Apache Kafka, online c
 \end{IEEEkeywords}
 
 \section{Introduction}
-Streaming classifiers in production consume asynchronous events over message brokers such as Apache Kafka, where data distributions $P_t(X, Y)$ evolve over time~\cite{gunasekara2024recurrent, thivaios2026fraud}. Standard supervised detectors in River~\cite{montiel2021river} (DDM, ADWIN, and Page-Hinkley) reset the learner on every alarm~\cite{iovine2026benchmark}. When regimes recur across daily or seasonal cycles, hard resets discard converged models; worse, when ground-truth labels arrive after a delay $d > 0$, supervised detectors cannot react until $t^* + d$, leaving predictions stale across the entire delay window $[t^*, t^* + d)$~\cite{wang2026dtgol}.
+Streaming classifiers in production consume asynchronous events over message brokers such as Apache Kafka, where joint distributions $P_t(X, Y)$ shift over time~\cite{gunasekara2024recurrent, thivaios2026fraud}. Standard supervised detectors in River~\cite{montiel2021river} (DDM, ADWIN, and Page-Hinkley) reset the learner on every alarm~\cite{iovine2026benchmark}. When regimes recur across seasonal or operational cycles, hard resets discard converged models; when ground-truth labels arrive after a delay $d > 0$, supervised triggers remain blind across the entire delay gap $[t^*, t^* + d)$~\cite{wang2026dtgol, alencar2026delayed}.
 
-Attempting to reactivate archived classifiers before labels arrive exposes a deeper pitfall. Monitoring unlabeled features $P_t(X)$ can trigger early reactivation when covariate shifts accompany recurrence, yet resetting a supervised drift detector upon an unverified proactive switch creates what we term the \emph{Reset-Blindness Trap}: if $P(X)$ recurs while $P(Y \mid X)$ has changed, or if the true specialist was evicted from a finite pool, the reset detector absorbs the high initial error ($\approx 80\%$--$95\%$) as its new stationary baseline ($p_{\min}$) and fails to recover for thousands of samples. Meanwhile, when $P(X)$ is invariant (\emph{pure real drift}), no unlabeled trigger can identify recurrence before labels arrive.
+Attempting pre-label reactivation exposes a sharper failure mode. Monitoring unlabeled $P_t(X)$ can reactivate an archived specialist early when covariate shifts accompany recurrence, yet resetting a supervised drift detector upon an unverified proactive switch creates the \emph{Reset-Blindness Trap}: if $P(X)$ recurs while $P(Y \mid X)$ has flipped, or if the matching specialist was evicted from a finite pool, the reset detector absorbs the high initial error ($\approx 80\%$--$95\%$) as its stationary baseline ($p_{\min}$) and stalls for thousands of samples. Meanwhile, under \emph{pure real drift} ($P(X)$ invariant), no unlabeled monitor can identify recurrence before labels arrive.
 
-Rather than proposing a collection of unrelated heuristics, this paper tests a single falsifiable thesis: \emph{under bounded memory (no historical sample replay, bounded transient probe/verification buffers, and a capped pending-label queue), Statistical-Gene Pool (\texttt{SGP}) reliably reactivates previously learned classifiers under delayed feedback when covariate shifts accompany recurrence, escapes the Reset-Blindness Trap via delayed-label verification, and avoids degrading adaptation when concepts do not recur or $P(X)$ is stationary.} Fig.~\ref{fig:pipeline} illustrates the closed-loop Kafka--River evaluation workflow. Our contributions are:
+Rather than proposing an ad-hoc collection of modules, this paper evaluates one falsifiable thesis: \emph{without historical sample replay and under bounded algorithm memory ($M_{\text{algorithm}}$), \texttt{SGP} reactivates previously learned classifiers under fixed delayed feedback when covariate shifts accompany recurrence, escapes the Reset-Blindness Trap via delayed-label verification, and avoids false proactive switching under evaluated non-recurring and stationary-$P(X)$ controls.} Fig.~\ref{fig:pipeline} outlines our closed-loop Kafka--River workflow. Our contributions are:
 \begin{itemize}
-    \item \textbf{Problem framing and failure diagnosis:} We formulate reliable recurring-concept reactivation under delayed feedback, define its observability boundary (shifting vs.\ stationary $P(X)$), and diagnose the Reset-Blindness Trap of unverified proactive switching.
-    \item \textbf{Tentative proactive reactivation with delayed verification:} Adapting Continuous Evolution Pool (CEP)~\cite{zhan2026cep} to classification with Welford genes, normalized 1D Wasserstein-2 distance, LRU eviction, and a probe-error safety gate, \texttt{SGP} adds \emph{Tentative Proactive Switching with Delayed-Label Verification and Rollback/Spawn} plus concept-consistent stale-label isolation within strictly bounded memory $M_{\text{total}}$.
-    \item \textbf{Direct reliability evaluation over live Kafka:} Using direct concept-ID reactivation precision/recall, pre-label lead time, delay-window accuracy against an Oracle, adversarial $P(X)$-collision traps, pure virtual and non-recurring controls, and real-world \texttt{INSECTS}/\texttt{Elec2} streams, we validate every clause of the thesis and report failure modes candidly. Code is public at \url{https://github.com/TranKhai19/SGP}.
+    \item \textbf{Failure diagnosis and observability boundary:} We separate covariate-coupled recurrence from pure real drift under delayed supervision and identify the Reset-Blindness Trap of unverified proactive switching.
+    \item \textbf{Version-consistent tentative reactivation:} Adapting Continuous Evolution Pool (CEP)~\cite{zhan2026cep} to classification with $O(F)$ Welford genes, LRU eviction, and a safety gate, \texttt{SGP} integrates \emph{Tentative Proactive Switching with Delayed-Label Verification and Rollback/Spawn}, exact prediction provenance, historical event-time error ($e_{\text{emit}}$) updates, and explicit stale-label routing/dropping within bounded $M_{\text{algorithm}}$.
+    \item \textbf{Code-verified evaluation over live Kafka:} Alongside a $7$-invariant unit test suite and a $10\text{k} \rightarrow 1\text{M}$ memory scaling test, we report direct concept-ID reactivation precision/recall, pre-label lead time, delay-window accuracy against an Oracle, adversarial $P(X)$-collision traps, boundary controls, and real-world \texttt{INSECTS}/\texttt{Elec2} streams, reporting both gains and failure modes candidly. Code: \url{https://github.com/TranKhai19/SGP}.
 \end{itemize}
 
 \begin{figure}[!t]
     \centering
-    \includegraphics[width=0.80\columnwidth]{fig0_pipeline}
-    \caption{Closed-loop Kafka--River and \texttt{SGP} workflow under bounded delayed feedback ($d \le d_{\max}$), cycling through prediction, $O(F)$ gene tracking, tentative reactivation with delayed verification, and stale-label routing.}
+    \includegraphics[width=0.78\columnwidth]{fig0_pipeline}
+    \caption{Closed-loop Kafka--River and \texttt{SGP} workflow under bounded fixed delay ($d \le d_{\max}$), cycling through prediction with provenance, $O(F)$ gene tracking, tentative reactivation with delayed verification, and stale-label routing.}
     \label{fig:pipeline}
 \end{figure}
 
 \section{Related Work}
 
 \subsection{Recurring Concept Reuse and Concept Fingerprinting}
-Classical recurring-drift frameworks store historical classifiers and match new contexts via distribution tests or meta-features. RCD~\cite{goncalves2013rcd} maintains raw sample windows per context and compares them with non-parametric tests, incurring historical sample storage. ECPF~\cite{anderson2019ecpf} profiles concepts through classifier prediction agreement and trains shadow copies concurrently, while FiCSUM~\cite{halstead2021ficsum} combines supervised and unsupervised meta-information fingerprints to re-identify recurring concepts. More recently, CEP~\cite{zhan2026cep} introduced lightweight dual statistical genes (local EMA plus global recursion) for replay-free recurring forecasting, and Li et al.~\cite{li2026pool} studied pool-based reuse for time series. These methods assume immediate labels or focus on forecasting; \texttt{SGP} adapts dual-gene pooling to classification ($P(X)$ plus $P(X \mid Y), P(Y)$) and specifically addresses pre-label reactivation, stale-label isolation, and delayed-label verification under label lag.
+Classical recurring-drift methods match contexts via distribution tests or meta-features. RCD~\cite{goncalves2013rcd} stores historical context samples and compares windows via non-parametric tests. The Enhanced Concept Profiling Framework (ECPF)~\cite{anderson2019ecpf} profiles concepts by classifier agreement, trains a shadow copy alongside a reused classifier, and preserves historical copies to avoid corruption. FiCSUM~\cite{halstead2021ficsum} combines supervised and unsupervised meta-information fingerprints, explicitly noting that feature-only fingerprints miss label-only shifts, while Eliades and Papadopoulos~\cite{eliades2025conformal} apply conformal martingales to recurrent model reuse. Recently, CEP~\cite{zhan2026cep} and Li et al.~\cite{li2026pool} proposed replay-free statistical-gene pooling for time-series forecasting. Crucially, RCD, ECPF, FiCSUM, and conformal martingales assume immediate labels; \texttt{SGP} focuses on the specific combination of lightweight dual-gene classification pooling, pre-label tentative reactivation, delayed-label verification/rollback, and provenance-preserving stale-label isolation under label delay.
 
-\subsection{Delayed Feedback, Unsupervised Drift, and Evaluation}
-Supervised detectors in River~\cite{montiel2021river} (DDM, ADWIN, Page-Hinkley) rely on immediate error streams $e_t = \mathbb{I}(\hat{y}_t \neq y_t)$~\cite{iovine2026benchmark, cossu2026guide}. Under label delay, DT-GOL~\cite{wang2026dtgol} employs dual-track geometric updates for forward adaptation but does not reuse archived recurring classifiers, while Lukats et al.~\cite{lukats2025unsupervised} benchmarked unsupervised detectors on real streams such as \texttt{INSECTS} when labels are late or absent. Iovine et al.~\cite{iovine2026benchmark} formalized bounded $[0, 1]$ detection metrics ($M_1$, $\text{TDR}$, $\text{FAR}$, $\text{MTD}_{\text{norm}}$) with finite horizons and repeated-alarm separation. We combine these detection metrics with direct concept-ID reactivation precision/recall and delay-window accuracy over live Apache Kafka streams.
+\subsection{Delayed Feedback and Standardized Evaluation}
+Supervised detectors in River~\cite{montiel2021river} (DDM, ADWIN, Page-Hinkley) assume immediate binary errors~\cite{iovine2026benchmark, cossu2026guide}. Alencar et al.~\cite{alencar2026delayed} surveyed drift detection under delayed and partially labeled streams, noting severe degradation as label latency grows. DT-GOL~\cite{wang2026dtgol} adapts forward via dual-track geometric updates under label delay without reusing archived specialists, while Lukats et al.~\cite{lukats2025unsupervised} benchmarked unsupervised detectors on real streams such as \texttt{INSECTS}. Iovine et al.~\cite{iovine2026benchmark} formalized bounded $[0, 1]$ detection metrics ($M_1$, $\text{TDR}$, $\text{FAR}$, $\text{MTD}_{\text{norm}}$). We pair these with direct concept-ID reactivation precision/recall and delay-window accuracy over live Kafka.
 
 \section{Problem Formulation and Methodology}
 
 \subsection{Problem Setting and Observability Boundary}
-A stream emits feature vectors $\mathbf{x}_t \in \mathbb{R}^F$ at event time $t$. The active classifier predicts $\hat{y}_t$ immediately, whereas ground-truth label $y_t$ arrives at processing time $t + d$ through a bounded pending-label queue ($d \le d_{\max}$). A concept $C_k$ is defined by $P_k(X, Y) = P_k(X) P_k(Y \mid X)$ and recurs if a previously seen concept $C_k$ reappears at $t^*$. Two regimes govern pre-label observability:
-\begin{itemize}
-    \item \textbf{Covariate-coupled recurrence ($P_a(X) \neq P_b(X)$):} Unlabeled features carry signal before $t^* + d$, making pre-label reactivation feasible, yet vulnerable to collisions where $P(X)$ recurs while $P(Y \mid X)$ changes.
-    \item \textbf{Pure real drift ($P_a(X) = P_b(X),\, P_a(Y \mid X) \neq P_b(Y \mid X)$):} No unlabeled monitor can identify recurrence before $t^* + d$; reliable pooling must avoid false proactive switches and recover once labels arrive.
-\end{itemize}
+At event time $t$, feature vector $\mathbf{x}_t \in \mathbb{R}^F$ arrives and the active model emits prediction $\hat{y}_t$ together with its predicting concept identifier $c_t$. Ground-truth label $y_t$ arrives at processing time $t + d$ through a bounded pending-label queue ($d \le d_{\max}$). A concept $C_k$ is defined by $P_k(X, Y) = P_k(X) P_k(Y \mid X)$ and recurs when a previously observed $C_k$ reappears at $t^*$. Under \emph{covariate-coupled recurrence} ($P_a(X) \neq P_b(X)$), unlabeled features permit pre-label reactivation, yet remain vulnerable to $P(X)$ collisions where $P(Y \mid X)$ flips. Under \emph{pure real drift} ($P_a(X) = P_b(X),\, P_a(Y \mid X) \neq P_b(Y \mid X)$), pre-label reactivation is information-theoretically unobservable, so proactive switching must remain silent.
 
 \subsection{Classification-Aware $O(F)$ Statistical Genes}
-Each concept $k$ is summarized by a \texttt{StatisticalGene} $G_k$ updated via Welford's $O(1)$-per-feature ($O(F)$-per-sample) recursion without storing historical examples:
-\begin{itemize}
-    \item \textbf{Global gene ($G_k^{\text{glob}}$):} Running $(\mu_{k,f}, \sigma_{k,f})$ per numeric feature $f$, capturing $P_k(X)$.
-    \item \textbf{Local gene ($G_k^{\text{loc}}$):} Class priors $\hat{p}_k(c)$ and class-conditional $(\mu_{k,c,f}, \sigma_{k,c,f})$, capturing $P_k(Y)$ and $P_k(X \mid Y)$.
-\end{itemize}
-Two scalar statistics $s_1 = (\mu_1, \sigma_1)$ and $s_2 = (\mu_2, \sigma_2)$ are compared via normalized 1D Gaussian Wasserstein-2 distance ($\varepsilon = 10^{-6}$):
+Each concept $k$ maintains a \texttt{StatisticalGene} $G_k$ updated via Welford's $O(1)$-per-feature ($O(F)$-per-sample) recursion over numeric features without storing historical examples: a \textbf{global gene} $G_k^{\text{glob}} = \{(\mu_{k,f}, \sigma_{k,f})\}$ for $P_k(X)$ and a \textbf{local gene} $G_k^{\text{loc}} = \{\hat{p}_k(c), (\mu_{k,c,f}, \sigma_{k,c,f})\}$ for $P_k(Y)$ and $P_k(X \mid Y)$. Two scalar statistics $s_1 = (\mu_1, \sigma_1)$ and $s_2 = (\mu_2, \sigma_2)$ are compared by a scale-normalized 1D Gaussian Wasserstein-2 discrepancy ($\varepsilon = 10^{-6}$):
 \begin{equation}
     d_{W_2}(s_1, s_2) = \frac{\sqrt{(\mu_1 - \mu_2)^2 + (\sigma_1 - \sigma_2)^2}}{\max(\sigma_1 + \sigma_2,\, |\mu_1| + |\mu_2|,\, 1) + \varepsilon}.
     \label{eq:w2_norm}
 \end{equation}
-Averaging $d_{W_2}$ over shared features yields $D_{\text{glob}}(G_a, G_b)$, while $D_{\text{loc}}(G_a, G_b)$ combines $0.25\times$ class-prior total variation with $0.75\times$ mean $d_{W_2}$ over shared class-feature pairs. Composite distance weights $D_{\text{loc}}$ at $0.75$ to separate real drift from covariate noise:
+Averaging $d_{W_2}$ over shared features yields $D_{\text{glob}}$, while $D_{\text{loc}}$ combines $0.25\times$ class-prior total variation with $0.75\times$ mean $d_{W_2}$ over shared class-feature pairs. Composite discrepancy weights $D_{\text{loc}}$ at $0.75$:
 \begin{equation}
     D(G_a, G_b) = 0.25\, D_{\text{glob}}(G_a, G_b) + 0.75\, D_{\text{loc}}(G_a, G_b).
     \label{eq:d_total}
 \end{equation}
 
 \subsection{Supervised Safety-Gated Retrieval and Asymmetric Reset}
-\texttt{SGP} wraps any supervised binary detector $\mathcal{D}$ (DDM or ADWIN) and maintains active $(h_{\text{act}}, G_{\text{act}}, \text{id}_{\text{act}})$ alongside a bounded pool $\mathcal{P}$ ($|\mathcal{P}| \le K_{\max}$, LRU eviction). On a supervised alarm, $(h_{\text{act}}, G_{\text{act}})$ is archived if it observed $N_{\min} = 300$ samples, and \texttt{SGP} enters a transient probe of $W_p = 80$ samples using a shadow tree $h_{\text{sh}}$ and gene $G_{\text{probe}}$ (predicting via the lowest-error eligible candidate during probing). At $W_p$:
-\begin{itemize}
-    \item \textbf{Two-stage retrieval:} Stage~1 picks the closest candidate $i^* \in \mathcal{P} \setminus \{\text{id}_{\text{excl}}\}$ with $D(G_{\text{probe}}, G_{i^*}) \le \theta_g = 0.15$. Stage~2 enforces a probe-error safety gate, reactivating $i^*$ only if $\text{err}(h_{i^*}) \le \tau_{\text{safe}}\,\text{err}(h_{\text{sh}})$ ($\tau_{\text{safe}} = 0.95$); otherwise $(h_{\text{sh}}, G_{\text{probe}})$ spawns a new concept.
-    \item \textbf{Asymmetric detector reset:} On spawn, $\mathcal{D}$ resets and replays shadow probe errors $\mathcal{E}_{\text{sh}}$ to stay continuous with standalone $\mathcal{D}$; on reuse, $\mathcal{D}$ resets cleanly to avoid $p_{\min} \approx 0$ cascades on converged trees.
-\end{itemize}
+\texttt{SGP} wraps any binary detector $\mathcal{D}$ (DDM or ADWIN) and maintains active $(h_{\text{act}}, G_{\text{act}}, \text{id}_{\text{act}})$ alongside pool $\mathcal{P}$ ($|\mathcal{P}| \le K_{\max}$, LRU eviction). On a supervised alarm, $(h_{\text{act}}, G_{\text{act}})$ is archived if it observed $N_{\min} = 300$ samples (storing its stationary self-distance statistic inside the pool entry so LRU eviction frees all per-concept metadata). \texttt{SGP} then probes for $W_p = 80$ labels with shadow tree $h_{\text{sh}}$ and $G_{\text{probe}}$: Stage~1 selects the closest eligible $i^* \in \mathcal{P} \setminus \{\text{id}_{\text{excl}}\}$ with $D(G_{\text{probe}}, G_{i^*}) \le \theta_g = 0.15$; Stage~2 requires $\text{err}(h_{i^*}) \le \tau_{\text{safe}}\,\text{err}(h_{\text{sh}})$ ($\tau_{\text{safe}} = 0.95$). On spawn, $\mathcal{D}$ resets and replays shadow probe errors $\mathcal{E}_{\text{sh}}$; on reuse, $\mathcal{D}$ resets cleanly to prevent $p_{\min} \approx 0$ cascades.
 
-\subsection{Tentative Proactive Switching, Verification, and Stale-Label Isolation}
-When label lag is detected automatically ($\text{arrived} - \text{labeled} \ge 30$), \texttt{SGP} tracks an $O(F)$ EWMA global window $G_{\text{win}}^{\text{glob}}$ ($\alpha_u = 0.02$) over unlabeled $\mathbf{x}_t$ with zero label leakage (Algorithm~\ref{alg:sgp}). If $d_{\text{act}} = D_{\text{glob}}(G_{\text{win}}^{\text{glob}}, G_{\text{act}}^{\text{glob}})$ exceeds its stationary floor by $> 3\sigma$ ($\ge 0.025$) and an unblocked archived concept $i^*$ satisfies $d_{i^*} \le 0.60\,d_{\text{act}}$ for $M = 20$ consecutive samples, \texttt{SGP} triggers a \textbf{Tentative Proactive Switch} at $t_{\text{sw}}$:
+\subsection{Tentative Proactive Switching, Verification, and Provenance}
+When label lag is detected ($\text{arrived} - \text{labeled} \ge 30$), \texttt{SGP} updates an $O(F)$ EWMA global window $G_{\text{win}}^{\text{glob}}$ ($\alpha_u = 0.02$) over unlabeled $\mathbf{x}_t$ with zero label leakage (Algorithm~\ref{alg:sgp}). If $d_{\text{act}} = D_{\text{glob}}(G_{\text{win}}^{\text{glob}}, G_{\text{act}}^{\text{glob}}) > \max(0.025, \mu_d + 3\sigma_d)$ and an unblocked candidate $i^* \in \mathcal{P}$ satisfies $d_{i^*} \le 0.60\,d_{\text{act}}$ for $20$ consecutive samples, \texttt{SGP} triggers a \textbf{Tentative Proactive Switch} at $t_{\text{sw}}$:
 \begin{enumerate}
-    \item \textbf{Frozen tentative activation:} $i^*$ is popped before archiving $h_{\text{prev}}$ (so archiving can never evict $i^*$). Both $h_{\text{cand}}$ and $h_{\text{prev}}$ stay frozen (read-only) for post-switch labels while a fresh shadow tree $h_{\text{sh}}$ and buffer $\mathcal{B}_v$ ($|\mathcal{B}_v| \le W_v = 80$) initialize. During the blind delay gap ($< 15$ verification labels), \texttt{SGP} predicts with $h_{\text{cand}}$; once $\ge 15$ post-switch labels arrive, live predictions immediately follow whichever of $\{h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}}\}$ has fewest verification errors.
-    \item \textbf{Concept-consistent stale-label isolation:} Arriving labels with $t_{\text{emit}} < t_{\text{sw}}$ are routed back to their originating concept ($h_{\text{prev}}$ or pool entry $\text{id}_{\text{emit}}$; dropped safely if evicted) instead of contaminating $h_{\text{cand}}$ or $\mathcal{D}$.
-    \item \textbf{Three-way delayed-label verification (breaking the Reset-Blindness Trap):} After $W_v = 80$ post-switch labels ($t_{\text{emit}} \ge t_{\text{sw}}$), \texttt{SGP} compares errors $(e_c, e_p, e_s)$ of $(h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}})$:
-    \begin{itemize}
-        \item \emph{Confirm $h_{\text{cand}}$} if $e_c \le e_p$ and $e_c \le e_s$: archive $h_{\text{prev}}$, replay $\mathcal{B}_v$ into $h_{\text{cand}}$, reset $\mathcal{D}$.
-        \item \emph{Rollback to $h_{\text{prev}}$} if $e_p < e_c$ and $e_p \le \tau_{\text{safe}}\, e_s$: return $h_{\text{cand}}$ uncorrupted to $\mathcal{P}$, block $\text{id}_{\text{cand}}$ for the active concept, replay $\mathcal{B}_v$ into $h_{\text{prev}}$.
-        \item \emph{Reject \& Spawn $h_{\text{sh}}$} otherwise: return both $h_{\text{cand}}$ and $h_{\text{prev}}$ uncorrupted to $\mathcal{P}$, block $\text{id}_{\text{cand}}$, promote $h_{\text{sh}}$, and warm-start $\mathcal{D}$ on $\mathcal{E}_{\text{sh}}$.
-    \end{itemize}
+    \item \textbf{Frozen tentative activation with provenance:} $i^*$ is popped before holding $h_{\text{prev}}$. Both $h_{\text{cand}}$ and $h_{\text{prev}}$ remain frozen for post-switch labels while shadow $h_{\text{sh}}$ and buffer $\mathcal{B}_v$ ($|\mathcal{B}_v| \le W_v = 80$) initialize. Before $15$ verification labels arrive, \texttt{SGP} predicts with $h_{\text{cand}}$; thereafter it predicts with the lowest-error member of $\{h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}}\}$, always recording the \emph{actual} predicting concept ID ($-1$ for transient shadow) and $\hat{y}_t$ in the pending-label record $R_t = (t, \mathbf{x}_t, \hat{y}_t, c_t)$.
+    \item \textbf{Stale-label isolation and event-time error $e_{\text{emit}}$:} Arriving labels with $t_{\text{emit}} < t_{\text{sw}}$ (or emitted before a supervised switch by $c_t \neq \text{id}_{\text{act}}$) are routed strictly to originating concept $c_t$, or explicitly counted as dropped if $c_t$ was evicted/transient, never entering verification or contaminating active models. Outside verification/probing, $\mathcal{D}$ receives the historical event-time error $e_{\text{emit}} = \mathbb{I}(\hat{y}_t \neq y_t)$, not a re-predicted arrival error.
+    \item \textbf{Three-way verification (escaping Reset-Blindness):} After $W_v = 80$ post-switch labels ($t_{\text{emit}} \ge t_{\text{sw}}$), comparing errors $(e_c, e_p, e_s)$ of $(h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}})$: \emph{Confirm $h_{\text{cand}}$} if $e_c \le e_p \land e_c \le e_s$ (clearing blocked IDs); \emph{Rollback to $h_{\text{prev}}$} if $e_p < e_c \land e_p \le \tau_{\text{safe}}\, e_s$; else \emph{Reject \& Spawn $h_{\text{sh}}$} (warm-starting $\mathcal{D}$ on $\mathcal{E}_{\text{sh}}$). Both Rollback and Spawn return frozen models uncorrupted to $\mathcal{P}$ and keep $\text{id}_{\text{cand}}$ in $\mathcal{B}_{\text{blk}}$ (pruned upon LRU eviction, $|\mathcal{B}_{\text{blk}}| \le K_{\max}$) to prevent $P(X)$-collision ping-pong.
 \end{enumerate}
 
 \begin{algorithm}[!t]
@@ -149,42 +131,42 @@ When label lag is detected automatically ($\text{arrived} - \text{labeled} \ge 3
 \label{alg:sgp}
 \footnotesize
 \begin{algorithmic}[1]
-\REQUIRE Unlabeled $(t, \mathbf{x}_t)$ at arrival; delayed $(t_{\text{emit}}, \mathbf{x}, y, \text{id}_{\text{emit}})$ at $t$
+\REQUIRE Unlabeled $(t, \mathbf{x}_t)$ at arrival; delayed record $(t_{\text{emit}}, \mathbf{x}, y, \hat{y}, c_{\text{emit}})$
 \STATE \textbf{On arrival $(t, \mathbf{x}_t)$:} update $G_{\text{win}}^{\text{glob}}(\mathbf{x}_t)$ if lag $\ge 30$
 \IF{not probing/verifying \textbf{and} $d_{\text{act}} > \max(0.025,\, \mu_d + 3\sigma_d)$ \textbf{and} $\exists i^* \notin \mathcal{B}_{\text{blk}}: d_{i^*} \le 0.60\,d_{\text{act}}$ for $20$ steps}
     \STATE Pop $h_{\text{cand}} \leftarrow \mathcal{P}[i^*]$; hold $h_{\text{prev}}$; freeze both; init $h_{\text{sh}}, \mathcal{B}_v \leftarrow \emptyset$; $t_{\text{sw}} \leftarrow t$; $\texttt{in\_verify} \leftarrow \text{True}$
 \ENDIF
-\STATE Predict $\hat{y}_t$ via $h_{\text{cand}}$ (if $|\mathcal{B}_v| < 15$) or lowest-error in $\{h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}}\}$
-\STATE \textbf{On delayed label $(t_{\text{emit}}, \mathbf{x}, y, \text{id}_{\text{emit}})$:}
-\IF{$t_{\text{emit}} < t_{\text{sw}}$}
-    \STATE Route $(\mathbf{x}, y)$ to matching concept $\text{id}_{\text{emit}}$ ($h_{\text{prev}}$ or $\mathcal{P}$); \textbf{return}
+\STATE Predict $\hat{y}_t$ via $h_{\text{cand}}$ ($|\mathcal{B}_v| < 15$) or lowest-error in $\{h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}}\}$; emit provenance $c_t$
+\STATE \textbf{On delayed label $(t_{\text{emit}}, \mathbf{x}, y, \hat{y}, c_{\text{emit}})$:}
+\IF{$t_{\text{emit}} < t_{\text{sw}}$ \textbf{or} (not probing/verifying \textbf{and} $t_{\text{emit}} < t_{\text{last\_sw}} \land c_{\text{emit}} \neq \text{id}_{\text{act}}$)}
+    \STATE Route $(\mathbf{x}, y)$ to $c_{\text{emit}}$ if present, else increment $\text{dropped}$; \textbf{return}
 \ENDIF
 \IF{\texttt{in\_verify}}
-    \STATE Score $(h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}})$ on $(\mathbf{x}, y)$; learn $h_{\text{sh}}(\mathbf{x}, y)$; append to $\mathcal{B}_v$
+    \STATE Score $(h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}})$; learn $h_{\text{sh}}(\mathbf{x}, y)$; append to $\mathcal{B}_v$
     \IF{$|\mathcal{B}_v| = W_v$}
-        \STATE \textbf{Confirm} $h_{\text{cand}}$ if $e_c \le e_p \land e_c \le e_s$; \textbf{Rollback} $h_{\text{prev}}$ if $e_p < e_c \land e_p \le \tau_{\text{safe}} e_s$; else \textbf{Spawn} $h_{\text{sh}}$ (returning frozen models uncorrupted to $\mathcal{P}$); $\texttt{in\_verify} \leftarrow \text{False}$
+        \STATE \textbf{Confirm} ($e_c \le e_p \land e_c \le e_s$), \textbf{Rollback} ($e_p < e_c \land e_p \le \tau_{\text{safe}} e_s$), or \textbf{Spawn} $h_{\text{sh}}$ (returning frozen models uncorrupted; keeping $\text{id}_{\text{cand}} \in \mathcal{B}_{\text{blk}}$ on Rollback/Spawn); $\texttt{in\_verify} \leftarrow \text{False}$
     \ENDIF
 \ELSE
-    \STATE Run supervised prequential step + safety-gated probe ($W_p = 80$)
+    \STATE Update active model/gene; feed historical $e_{\text{emit}} = \mathbb{I}(\hat{y} \neq y)$ to $\mathcal{D}$ + safety-gated probe ($W_p = 80$)
 \ENDIF
 \end{algorithmic}
 \end{algorithm}
 
-\subsection{Time and Total Bounded Memory Analysis}
-Per normal sample, \texttt{SGP} executes in $O(T_{\text{tree}} + F)$ time ($O(1)$ Welford update per feature); under delay, EWMA monitoring adds $O(K_{\max} F)$ per unlabeled sample; supervised probe retrieval costs $O(K_{\max} C F)$ once per alarm. Rather than claiming zero sample buffering, \texttt{SGP} performs \emph{no historical sample replay} and strictly bounds total memory:
+\subsection{Time and Bounded Algorithm Memory Analysis}
+Per normal sample, \texttt{SGP} runs in $O(T_{\text{tree}} + F)$ time ($O(1)$ per feature); under delay, EWMA monitoring adds $O(K_{\max} F)$; probe retrieval costs $O(K_{\max} C F)$ per alarm. Separating algorithm state from external evaluation logs ($M_{\text{evaluation}}$, streamed directly to disk in our Kafka consumer), \texttt{SGP} uses \emph{no historical sample replay} and bounds algorithm memory as:
 \begin{equation}
-    M_{\text{total}} = M_{\text{pool}} + M_{\text{gene}} + M_{\text{probe/verify}} + M_{\text{pending}},
+    M_{\text{algorithm}} = M_{\text{pool}} + M_{\text{gene}} + M_{\text{probe/verify}} + M_{\text{pending}} + M_{\text{meta}},
     \label{eq:mem}
 \end{equation}
-where $M_{\text{pool}} + M_{\text{gene}} = O(K_{\max}(S_{\text{tree}} + C F))$ (at most $K_{\max} + 2$ models including tentative/shadow slots), $M_{\text{probe/verify}} = O(\max(W_p, W_v) F)$ (mutually exclusive transient buffers of $\le 80$ items), and $M_{\text{pending}} = O(d_{\max} F)$ via a hard queue cap (\texttt{maxlen}). Thus $M_{\text{total}}$ is independent of stream length $T \to \infty$.
+with $\le K_{\max} + 2$ trees/genes, mutually exclusive transient buffers $\le 80$, capped pending queue $\le d_{\max}$, per-concept self-distance stored inside each \texttt{PoolEntry} (freed on LRU eviction), $|\mathcal{B}_{\text{blk}}| \le K_{\max}$, and bounded alarm ring buffer (\texttt{max\_alarm\_history}).
 
 \begin{table*}[!t]
 \centering
-\caption{Direct Reactivation Reliability and Reset-Blindness Trap Escape Over Live Kafka (5-Seed Mean; \texttt{RBF\_Reocc} and \texttt{RBF\_Trap}).}
+\caption{Direct Reactivation Reliability and Reset-Blindness Trap Escape Over Live Kafka (P0-Fixed, 5-Seed Mean; \texttt{RBF\_Reocc} and \texttt{RBF\_Trap}).}
 \label{tab:reactivation}
 \footnotesize
 \renewcommand{\arraystretch}{0.88}
-\setlength{\tabcolsep}{3.8pt}
+\setlength{\tabcolsep}{3.6pt}
 \begin{tabular}{llcccccccc}
 \toprule
 Dataset & Method & $d$ & Acc $\uparrow$ & RecPost $\uparrow$ & DelayWin $[t^*, t^*\!+\!d)$ $\uparrow$ & Trap $[9\text{k},10\text{k})$ $\uparrow$ & Prec / Rec $\uparrow$ & ProTP / FP & Lead (samp) \\
@@ -192,50 +174,48 @@ Dataset & Method & $d$ & Acc $\uparrow$ & RecPost $\uparrow$ & DelayWin $[t^*, t
 \multirow{10}{*}{\texttt{RBF\_Reocc}}
  & Oracle (upper bound) & 200 & 0.846 & 0.879 & 0.879 & -- & -- & 0 / 0 & -- \\
  & DDM / ADWIN & 200 & 0.811 / 0.800 & 0.475 / 0.502 & 0.238 / 0.228 & -- & -- & 0 / 0 & 0 \\
- & ErrorPool / CentroidPool & 200 & 0.808 / 0.749 & 0.445 / 0.507 & 0.242 / 0.453 & -- & 0.95 / 0.28 & 0 / 0 & 0 \\
- & \texttt{SGP-NoProact} / \texttt{SGP-NoVerify} & 200 & 0.807 / 0.834 & 0.446 / 0.746 & 0.244 / 0.594 & -- & \textbf{1.00} / \textbf{1.00} & 0 / 3.0 & 0 / 114.8 \\
- & \textbf{\texttt{SGP}} / \textbf{\texttt{SGP-ADWIN}} (Verified) & 200 & 0.834 / \textbf{0.837} & 0.748 / \textbf{0.763} & 0.591 / \textbf{0.602} & -- & \textbf{1.00} / \textbf{1.00} & \textbf{3.0 / 0.0} & \textbf{115.1} / 114.4 \\
+ & ErrorPool / CentroidPool & 200 & 0.807 / 0.718 & 0.447 / 0.495 & 0.249 / 0.433 & -- & 1.00 / 0.22 & 0 / 0 & 0 \\
+ & \texttt{SGP-NoProact} / \texttt{SGP-NoVerify} & 200 & 0.807 / 0.827 & 0.447 / 0.722 & 0.249 / 0.565 & -- & \textbf{1.00} / \textbf{1.00} & 0 / 2.6 & 0 / 115.7 \\
+ & \textbf{\texttt{SGP}} / \textbf{\texttt{SGP-ADWIN}} (Verified) & 200 & \textbf{0.827} / 0.824 & 0.719 / \textbf{0.730} & \textbf{0.538} / 0.528 & -- & \textbf{1.00} / \textbf{1.00} & \textbf{2.4--2.6 / 0.0} & \textbf{118.9} / 102.2 \\
 \cmidrule{2-10}
  & Oracle (upper bound) & 500 & 0.802 & 0.878 & 0.878 & -- & -- & 0 / 0 & -- \\
  & DDM / ADWIN & 500 & 0.739 / 0.731 & 0.235 / 0.222 & 0.235 / 0.222 & -- & -- & 0 / 0 & 0 \\
- & ErrorPool / CentroidPool & 500 & 0.738 / 0.695 & 0.241 / 0.451 & 0.241 / 0.451 & -- & 0.95 / 0.28 & 0 / 0 & 0 \\
- & \texttt{SGP-NoProact} / \texttt{SGP-NoVerify} & 500 & 0.738 / 0.789 & 0.239 / 0.663 & 0.239 / 0.663 & -- & \textbf{1.00} / \textbf{1.00} & 0 / 2.6 & 0 / 398.6 \\
- & \textbf{\texttt{SGP}} / \textbf{\texttt{SGP-ADWIN}} (Verified) & 500 & 0.787 / \textbf{0.793} & \textbf{0.680} / 0.678 & \textbf{0.680} / 0.678 & -- & \textbf{1.00} / \textbf{1.00} & \textbf{2.6--2.8 / 0.0} & \textbf{414.7} / 386.8 \\
+ & ErrorPool / CentroidPool & 500 & 0.739 / 0.644 & 0.271 / 0.543 & 0.271 / 0.543 & -- & 0.93 / 0.00 & 0 / 0 & 0 \\
+ & \texttt{SGP-NoProact} / \texttt{SGP-NoVerify} & 500 & 0.738 / 0.783 & 0.253 / 0.694 & 0.253 / 0.694 & -- & \textbf{1.00} / \textbf{1.00} & 0 / 2.4 & 0 / 415.5 \\
+ & \textbf{\texttt{SGP}} / \textbf{\texttt{SGP-ADWIN}} (Verified) & 500 & \textbf{0.787} / 0.740 & \textbf{0.730} / 0.604 & \textbf{0.730} / 0.604 & -- & \textbf{1.00} / 0.85 & \textbf{2.8 / 0.0} & \textbf{413.0} / 378.3 \\
 \midrule
 \multirow{8}{*}{\texttt{RBF\_Trap}}
- & DDM / \texttt{SGP-NoProact} & 200 & 0.818 / 0.809 & 0.487 / 0.453 & 0.243 / 0.243 & \textbf{0.680} / 0.637 & -- / 1.00 & 0 / 0 & 0 \\
- & \texttt{SGP-NoVerify} (unverified) & 200 & 0.702 & 0.763 & 0.625 & 0.215 & 0.60 / 1.00 & 1.0 / 0.8 & 118.0 \\
- & \textbf{\texttt{SGP} (Verified)} & 200 & \textbf{0.823} & \textbf{0.766} & \textbf{0.625} & 0.630 & 0.53 / 1.00 & 1.0 / 1.0$^\dagger$ & 118.0 \\
- & \texttt{SGP-ADWIN-NoVerify} / \textbf{\texttt{SGP-ADWIN}} & 200 & 0.725 / 0.794 & 0.754 / 0.752 & 0.595 / 0.595 & 0.089 / 0.557 & 0.62 / 0.52 & 1.0 / 1.0$^\dagger$ & 118.0 \\
+ & DDM / \texttt{SGP-NoProact} & 200 & 0.818 / 0.813 & 0.487 / 0.453 & 0.243 / 0.240 & \textbf{0.680} / 0.653 & -- / 1.00 & 0 / 0 & 0 \\
+ & \texttt{SGP-NoVerify} (unverified) & 200 & 0.674 & 0.778 & 0.654 & 0.088 & 0.53 / 1.00 & 1.0 / 1.0 & 124.2 \\
+ & \textbf{\texttt{SGP} (Verified)} & 200 & \textbf{0.821} & \textbf{0.799} & \textbf{0.654} & 0.574 & 0.53 / 1.00 & 1.0 / 1.0$^\dagger$ & 124.2 \\
+ & \texttt{SGP-ADWIN-NoVerify} / \textbf{\texttt{SGP-ADWIN}} & 200 & 0.752 / 0.806 & 0.721 / 0.721 & 0.520 / 0.520 & 0.241 / 0.608 & 0.63 / 0.65 & 0.8 / 0.8$^\dagger$ & 88.8 \\
 \cmidrule{2-10}
- & DDM / \texttt{SGP-NoProact} & 500 & 0.742 / 0.739 & 0.236 / 0.236 & 0.236 / 0.236 & \textbf{0.479} / 0.456 & -- / 1.00 & 0 / 0 & 0 \\
- & \texttt{SGP-NoVerify} (unverified) & 500 & 0.653 & 0.776 & 0.776 & 0.174 & 0.50 / 1.00 & 1.0 / 0.8 & 417.8 \\
- & \textbf{\texttt{SGP} (Verified)} & 500 & \textbf{0.765} & \textbf{0.776} & \textbf{0.776} & 0.392 & 0.63 / 1.00 & 1.0 / 0.8$^\dagger$ & 417.8 \\
- & \texttt{SGP-ADWIN-NoVerify} / \textbf{\texttt{SGP-ADWIN}} & 500 & 0.691 / 0.731 & 0.744 / 0.744 & 0.744 / 0.744 & 0.164 / 0.348 & 0.57 / 0.57 & 1.0 / 0.8$^\dagger$ & 417.8 \\
+ & DDM / \texttt{SGP-NoProact} & 500 & 0.742 / 0.736 & 0.236 / 0.238 & 0.236 / 0.238 & \textbf{0.479} / 0.453 & -- / 1.00 & 0 / 0 & 0 \\
+ & \texttt{SGP-NoVerify} (unverified) & 500 & 0.705 & 0.785 & 0.785 & 0.271 & 0.80 / 1.00 & 1.0 / 0.4 & 427.8 \\
+ & \textbf{\texttt{SGP} (Verified)} & 500 & \textbf{0.754} & \textbf{0.785} & \textbf{0.785} & 0.366 & 0.80 / 1.00 & 1.0 / 0.4$^\dagger$ & 427.8 \\
+ & \texttt{SGP-ADWIN-NoVerify} / \textbf{\texttt{SGP-ADWIN}} & 500 & 0.642 / 0.721 & 0.535 / 0.535 & 0.535 / 0.535 & 0.083 / 0.340 & 0.45 / 0.45 & 0.4 / 1.0$^\dagger$ & 170.4 \\
 \bottomrule
-\multicolumn{10}{l}{\scriptsize $^\dagger$Tentative switches triggered by the $P_1(X)$ trap at $t=9000$ are caught upon label arrival via Verification (\emph{Reject \& Spawn}: $1.0$--$1.2$/seed), escaping the Reset-Blindness Trap.}
+\multicolumn{10}{l}{\scriptsize $^\dagger$Tentative switches triggered by the $P_1(X)$ trap at $t=9000$ are caught via Verification (\emph{Reject \& Spawn}: $1.0$/seed at $d=200$, $0$ rollbacks), escaping Reset-Blindness.}
 \end{tabular}
 \end{table*}
 
 \begin{figure*}[!t]
     \centering
     \includegraphics[width=0.88\textwidth]{fig5_delay_robustness}
-    \caption{Five-seed delayed-feedback evaluation over live Apache Kafka: (a) \texttt{RBF\_Reocc} recurring post-drift accuracy vs.\ delay $d \in \{0, 50, 200, 500\}$ against Oracle and pool baselines; (b) \texttt{RBF\_Trap} Reset-Blindness Trap escape comparing unverified vs.\ verified \texttt{SGP}; (c) boundary and non-degradation controls at $d = 200$.}
+    \caption{Five-seed fixed-delay evaluation over live Apache Kafka: (a) \texttt{RBF\_Reocc} recurring post-drift accuracy vs.\ $d \in \{0, 50, 200, 500\}$ against Oracle and pool baselines; (b) \texttt{RBF\_Trap} Reset-Blindness Trap escape comparing unverified vs.\ verified \texttt{SGP}; (c) boundary controls at $d = 200$.}
     \label{fig:delay}
 \end{figure*}
 
 \section{Experimental Setup}
-All experiments run over Docker Apache Kafka (KRaft mode) on macOS (Apple M1, $16$\,GB RAM), Python 3.14.7, and River 0.27.0 using default \texttt{HoeffdingTreeClassifier}~\cite{montiel2021river}. We evaluate four synthetic groups across five seeds ($42$--$46$):
+Experiments run over single-node Docker Apache Kafka (KRaft) on macOS (Apple M1, $16$\,GB RAM), Python 3.14.7, and River 0.27.0 with default \texttt{HoeffdingTreeClassifier}~\cite{montiel2021river}. Because the consumer simulates fixed label delay in-process by buffering labels after calling \texttt{observe\_and\_predict(t, x)} (which receives only $\mathbf{x}_t$), we enforce zero label leakage and all $7$ invariants via automated unit tests (\texttt{tests/test\_sgp\_invariants.py}). We evaluate four benchmark groups across five seeds ($42$--$46$):
 \begin{itemize}
-    \item \textbf{Covariate-coupled recurrence (\texttt{RBF\_Reocc}):} $18{,}000$ samples, $15$ features, $4$ classes, $20$ centroids, five drifts ($3\text{k}, 6\text{k}, 9\text{k}, 12\text{k}, 15\text{k}$) cycling $0 \rightarrow 1 \rightarrow 2 \rightarrow 0 \rightarrow 1 \rightarrow 2$ ($3$ recurring transitions), swept over $d \in \{0, 50, 200, 500\}$.
-    \item \textbf{Adversarial $P(X)$-collision trap (\texttt{RBF\_Trap}):} $12{,}000$ samples; $C_0 \rightarrow C_1 \rightarrow C_0$ (true recurrence at $t=6000$), followed at $t=9000$ by $P_1(X)$ returning with flipped labels $y \leftarrow (y + 1) \bmod 4$.
-    \item \textbf{Boundary \& non-recurring controls:} Pure real drift \texttt{Sine\_Reocc} ($10\text{k}$, uniform $P(X)$, $0 \rightarrow 1 \rightarrow 0$); pure virtual drift \texttt{RBF\_Virtual} ($18\text{k}$, $P(X)$ cycling three $15$-D Gaussian clusters under a fixed linear $P(Y \mid X)$); strictly non-recurring \texttt{Agrawal\_NonRec} ($12\text{k}$, functions $0 \rightarrow 2 \rightarrow 4 \rightarrow 6$); plus standard \texttt{Agrawal\_Abr}, \texttt{SEA\_Abr}, \texttt{SEA\_Grad} ($10\text{k}$), and $3$-seed ablations on \texttt{Sine\_Multi} ($24\text{k}$) and extended \texttt{SEA\_Abr} ($20\text{k}$, $K_{\max} = 2$).
-    \item \textbf{Real-world streams ($202{,}296$ samples, deterministic single-pass):} Three $33$-feature, $6$-class \texttt{INSECTS} benchmarks with official drift points (\texttt{Ins\_Reocc\_Bal}: $79{,}986$, $2$ drifts; \texttt{Ins\_Abr\_Bal}: $52{,}848$, $5$ drifts; \texttt{Ins\_Grad\_Bal}: $24{,}150$, $1$ drift) plus unlabeled seasonal \texttt{Elec2} ($45{,}312$, $8$ features)~\cite{montiel2021river, lukats2025unsupervised}.
+    \item \textbf{Covariate-coupled recurrence (\texttt{RBF\_Reocc}):} $18{,}000$ samples, $15$ features, $4$ classes, $20$ centroids, five drifts cycling $0 \rightarrow 1 \rightarrow 2 \rightarrow 0 \rightarrow 1 \rightarrow 2$ ($3$ recurring transitions/seed; $15$ total across $5$ seeds), swept over fixed $d \in \{0, 50, 200, 500\}$.
+    \item \textbf{Adversarial $P(X)$-collision trap (\texttt{RBF\_Trap}):} $12{,}000$ samples; $C_0 \rightarrow C_1 \rightarrow C_0$ (true recurrence at $t = 6000$), followed at $t = 9000$ by $P_1(X)$ returning with flipped labels $y \leftarrow (y + 1) \bmod 4$.
+    \item \textbf{Boundary \& non-recurring controls:} Pure real drift \texttt{Sine\_Reocc} ($10\text{k}$, uniform $P(X)$, $0 \rightarrow 1 \rightarrow 0$); pure virtual drift \texttt{RBF\_Virtual} ($18\text{k}$, $P(X)$ cycling three $15$-D Gaussian clusters under fixed $P(Y \mid X)$); strictly non-recurring \texttt{Agrawal\_NonRec} ($12\text{k}$, functions $0 \rightarrow 2 \rightarrow 4 \rightarrow 6$); standard \texttt{Agrawal\_Abr}, \texttt{SEA\_Abr}, \texttt{SEA\_Grad} ($10\text{k}$); and $3$-seed ablations on \texttt{Sine\_Multi} ($24\text{k}$) and extended \texttt{SEA\_Abr} ($20\text{k}$, $K_{\max} = 2$).
+    \item \textbf{Real-world streams ($202{,}296$ samples, deterministic single-pass):} Three $33$-feature, $6$-class \texttt{INSECTS} benchmarks (\texttt{Ins\_Reocc\_Bal}: $79{,}986$, $2$ drifts; \texttt{Ins\_Abr\_Bal}: $52{,}848$, $5$ drifts; \texttt{Ins\_Grad\_Bal}: $24{,}150$, $1$ drift) plus unlabeled seasonal \texttt{Elec2} ($45{,}312$, $8$ features)~\cite{montiel2021river, lukats2025unsupervised}.
 \end{itemize}
 
-Baselines include single-tree DDM, ADWIN ($\delta = 0.002$), and Page-Hinkley; controlled in-house re-implementations under equal pool/probe budgets ($K_{\max} = 5, W_p = 80$) of \texttt{ErrorPool} (CPF-style error-only selection, no genes) and \texttt{CentroidPool} (RCD-style $P(X)$ mean-only matching, no safety gate); an \textbf{Oracle} switching instantly to the true concept tree at $t^*$; and \texttt{ARF-10} ($10$-tree Adaptive Random Forest) for deployment cost comparison. All \texttt{SGP} runs use fixed defaults ($K_{\max} = 5, W_p = W_v = 80, \theta_g = 0.15, \tau_{\text{safe}} = 0.95, N_{\min} = 300$) without per-dataset tuning.
-
-To measure reactivation directly without leaking ground truth into any algorithm, an offline tracker tags each archived concept with its majority ground-truth concept ID and reports: \textbf{Reactivation Precision/Recall}, \textbf{Proactive TP/FP}, \textbf{Pre-Label Lead Time} ($t^* + d - t_{\text{sw}}$), \textbf{Delay-Window Accuracy} over $[t^*, t^* + d)$, \textbf{Recurring Post-Drift Accuracy} over $[t^*, t^* + 500)$, \textbf{Trap Recovery} over $[9000, 10000)$, bounded $M_1$ ($D_{\max} = 1000$)~\cite{iovine2026benchmark}, compute latency ($\mu$s/sample, with \texttt{tracemalloc} decoupled), and clean peak RAM (KB). Because repeated seeds on four datasets violate dataset-level independence for Friedman--Nemenyi tests, we report per-dataset five-seed means directly (full per-seed logs and standard deviations are included in the public repository).
+Baselines include single-tree DDM, ADWIN ($\delta = 0.002$), and Page-Hinkley; two controlled pool baselines under identical budgets ($K_{\max} = 5, W_p = 80$), namely \texttt{ErrorPool} (an error-only pool baseline inspired by concept profiling) and \texttt{CentroidPool} (a mean-only statistical baseline inspired by RCD, not claiming equivalence to full RCD/CPF); an \textbf{Oracle} switching instantly to the true concept at $t^*$; and \texttt{ARF-10} ($10$-tree Adaptive Random Forest) for deployment cost. \texttt{SGP} uses fixed defaults ($K_{\max} = 5, W_p = W_v = 80, \theta_g = 0.15, \tau_{\text{safe}} = 0.95, N_{\min} = 300$). An offline tracker tags each archived concept with its majority ground-truth ID to measure Reactivation Precision/Recall, Proactive TP/FP, Pre-Label Lead Time, Delay-Window Accuracy $[t^*, t^* + d)$, Recurring Post-Drift Accuracy $[t^*, t^* + 500)$, Trap Recovery $[9000, 10000)$, bounded $M_1$ ($D_{\max} = 1000$)~\cite{iovine2026benchmark}, compute latency ($\mu$s/sample, decoupled from \texttt{tracemalloc}), and clean $M_{\text{algorithm}}$ (KB). Because repeated seeds on four streams violate dataset-level independence for Friedman--Nemenyi tests, we report per-dataset five-seed means directly (full per-seed logs and standard deviations are released in the repository).
 
 \begin{table*}[!t]
 \centering
@@ -243,7 +223,7 @@ To measure reactivation directly without leaking ground truth into any algorithm
 \label{tab:nonrec_real}
 \footnotesize
 \renewcommand{\arraystretch}{0.88}
-\setlength{\tabcolsep}{3.6pt}
+\setlength{\tabcolsep}{3.5pt}
 \begin{tabular}{llccccccc}
 \toprule
 Dataset & Method & $M_1 \uparrow$ & FAR $\downarrow$ & False Alarms $\downarrow$ & Acc $\uparrow$ & Post-Acc $\uparrow$ & Reuses / Pool & $\mu$s/sample $\downarrow$ \\
@@ -254,85 +234,81 @@ Dataset & Method & $M_1 \uparrow$ & FAR $\downarrow$ & False Alarms $\downarrow$
 \texttt{Sine\_Reocc} ($d\!=\!0$) & DDM / \texttt{SGP} & \textbf{0.844} / \textbf{0.844} & \textbf{0.133} / \textbf{0.133} & \textbf{0.4} / \textbf{0.4} & 0.942 / \textbf{0.946} & 0.870 / \textbf{0.882} & 1.4 / 1.8 & \textbf{2.5} / 4.3 \\
 \midrule
 \multirow{2}{*}{\texttt{Ins\_Reocc\_Bal} ($d\!=\!0$)}
- & DDM / \texttt{SGP} & 0.057 / \textbf{0.093} & 0.939 / \textbf{0.900} & 31 / \textbf{18} & 0.645 / 0.632 & 0.582 / 0.597 & 2 / 4 & 5.5 / 19.5 \\
- & ADWIN / \texttt{SGP-ADWIN} & 0.053 / 0.057 & 0.946 / 0.941 & 35 / 32 & 0.662 / \textbf{0.670} & \textbf{0.648} / 0.640 & 6 / 5 & \textbf{4.9} / 19.3 \\
+ & DDM / \texttt{SGP} & 0.057 / \textbf{0.093} & 0.939 / \textbf{0.900} & 31 / \textbf{18} & 0.645 / 0.632 & 0.582 / 0.597 & 2 / 4 & 5.7 / 19.7 \\
+ & ADWIN / \texttt{SGP-ADWIN} & 0.053 / 0.057 & 0.946 / 0.941 & 35 / 32 & 0.662 / \textbf{0.670} & \textbf{0.648} / 0.640 & 6 / 5 & \textbf{5.0} / 19.3 \\
 \multirow{2}{*}{\texttt{Ins\_Abr\_Bal} ($d\!=\!0$)}
- & DDM / \texttt{SGP} & 0.233 / \textbf{0.234} & \textbf{0.636} / \textbf{0.636} & \textbf{7} / \textbf{7} & 0.623 / 0.601 & 0.430 / 0.454 & 4 / 5 & 5.8 / 20.0 \\
- & ADWIN / \texttt{SGP-ADWIN} & 0.113 / 0.194 & 0.852 / 0.750 & 23 / 12 & 0.638 / \textbf{0.645} & 0.501 / \textbf{0.513} & 4 / 5 & \textbf{5.2} / 19.5 \\
+ & DDM / \texttt{SGP} & 0.233 / \textbf{0.234} & \textbf{0.636} / \textbf{0.636} & \textbf{7} / \textbf{7} & 0.623 / 0.601 & 0.430 / 0.454 & 4 / 5 & 6.6 / 20.8 \\
+ & ADWIN / \texttt{SGP-ADWIN} & 0.113 / 0.194 & 0.852 / 0.750 & 23 / 12 & 0.638 / \textbf{0.645} & 0.501 / \textbf{0.513} & 4 / 5 & \textbf{5.6} / 20.5 \\
 \multirow{2}{*}{\texttt{Ins\_Grad\_Bal} ($d\!=\!0$)}
- & DDM / \texttt{SGP} & 0.071 / \textbf{0.099} & 0.929 / \textbf{0.900} & 13 / \textbf{9} & \textbf{0.657} / 0.656 & \textbf{0.556} / 0.546 & 0 / 5 & 5.5 / 19.4 \\
- & ADWIN / \texttt{SGP-ADWIN} & 0.000 / 0.000 & 1.000 / 1.000 & 17 / 11 & 0.633 / 0.651 & 0.524 / 0.524 & 2 / 5 & \textbf{5.0} / 19.2 \\
-\texttt{Elec2*} ($d\!=\!0$) & DDM / \texttt{SGP} / ADW / \texttt{SGP-ADW} & -- & -- & 160 / 112 / 56 / \textbf{49} & \textbf{0.845} / 0.838 / 0.830 / 0.821 & -- & 22 / 9 & 2.1 / 7.0 / \textbf{1.7} / 6.1 \\
+ & DDM / \texttt{SGP} & 0.071 / \textbf{0.099} & 0.929 / \textbf{0.900} & 13 / \textbf{9} & \textbf{0.657} / 0.656 & \textbf{0.556} / 0.546 & 0 / 5 & 5.9 / 20.3 \\
+ & ADWIN / \texttt{SGP-ADWIN} & 0.000 / 0.000 & 1.000 / 1.000 & 17 / 11 & 0.633 / 0.651 & 0.524 / 0.524 & 2 / 5 & \textbf{5.3} / 20.1 \\
+\texttt{Elec2*} ($d\!=\!0$) & DDM / \texttt{SGP} / ADW / \texttt{SGP-ADW} & -- & -- & 160 / 112 / 56 / \textbf{49} & \textbf{0.845} / 0.838 / 0.830 / 0.821 & -- & 22 / 9 & 2.2 / 7.2 / \textbf{1.8} / 6.4 \\
 \midrule
 \multirow{3}{*}{\texttt{Ins\_Reocc\_Bal} ($d\!=\!200$)}
- & DDM / ADWIN / ErrorPool & 0.054 / 0.028 / \textbf{0.067} & 0.926 / 0.964 / \textbf{0.909} & 25 / 53 / \textbf{20} & 0.610 / 0.640 / 0.613 & 0.219 / \textbf{0.270} / 0.242 & 0 / 0 / 9 & 7.1 / \textbf{5.1} / 8.7 \\
- & \texttt{SGP-NoProact} / \texttt{SGP} (Verified) & 0.069 / 0.052 & 0.905 / 0.929 & 19 / 26 & 0.609 / 0.631 & 0.177 / 0.232 & 2 / 3 & 22.0 / 60.1 \\
- & \texttt{SGP-ADW-NoVer} / \textbf{\texttt{SGP-ADWIN}} & 0.050 / 0.045 & 0.938 / 0.943 & 30 / 33 & 0.635 / \textbf{0.655} & 0.226 / 0.257 & 5 / 5 & 52.0 / 52.3 \\
+ & DDM / ADWIN / ErrorPool & 0.054 / 0.028 / 0.037 & 0.926 / 0.964 / 0.952 & 25 / 53 / 40 & 0.610 / 0.640 / 0.617 & 0.219 / 0.270 / 0.215 & 0 / 0 / 9 & 8.1 / \textbf{5.6} / 8.0 \\
+ & \texttt{SGP-NoProact} / \texttt{SGP} (Verified) & \textbf{0.064} / 0.053 & \textbf{0.900} / 0.929 & \textbf{18} / 26 & 0.608 / 0.631 & 0.128 / \textbf{0.303} & 3 / 7 & 22.1 / 56.5 \\
+ & \texttt{SGP-ADW-NoVer} / \textbf{\texttt{SGP-ADWIN}} & 0.039 / 0.038 & 0.949 / 0.950 & 37 / 38 & \textbf{0.645} / 0.643 & 0.305 / 0.274 & 13 / 13 & 56.2 / 55.2 \\
 \bottomrule
-\multicolumn{9}{l}{\scriptsize *Unlabeled seasonal stream (no ground-truth drift points). Synthetic ADWIN and Page-Hinkley attain lower $M_1$ ($0.077$--$0.553$) and higher FAR ($0.200$--$0.779$) across all four streams.}
+\multicolumn{9}{l}{\scriptsize *Unlabeled seasonal stream (no ground-truth drift points). Synthetic ADWIN and Page-Hinkley attain lower $M_1$ ($0.077$--$0.553$) and higher FAR ($0.200$--$0.779$).}
 \end{tabular}
 \end{table*}
 
 \section{Experimental Results and Discussion}
 
-\subsection{RQ1: Reliable Reactivation Under Delayed Feedback}
-Table~\ref{tab:reactivation} and Fig.~\ref{fig:delay}(a) evaluate five-seed \texttt{RBF\_Reocc} over live Kafka. At $d = 200$, both \texttt{SGP} and \texttt{SGP-ADWIN} achieve \textbf{1.000 reactivation precision and 1.000 recall}, with \textbf{0.0 false proactive switches} and \textbf{3.0/3.0} recurring transitions reactivated before labels arrive (mean lead time $115.1$ samples before $t^* + 200$). Delay-window accuracy over $[t^*, t^* + 200)$ rises from $0.238$ (DDM), $0.242$ (\texttt{ErrorPool}), and $0.244$ (\texttt{SGP-NoProact}) to \textbf{0.591} (\texttt{SGP}, $+35.3$ points) and \textbf{0.602} (\texttt{SGP-ADWIN}, $+36.4$ points; Oracle $0.879$). At $d = 500$, \texttt{SGP} achieves $414.7$ samples of lead time, lifting delay-window accuracy from $0.235$ (DDM) and $0.241$ (\texttt{ErrorPool}) to \textbf{0.680} ($+44.5$ points; overall Acc $0.787$ vs.\ DDM $0.739$, within $1.5$ points of the Oracle $0.802$). Verification confirms \textbf{100\%} of genuine proactive switches ($3.0/3.0$ at $d = 200$; $2.6/2.6$ at $d = 500$, zero false rollbacks), matching or outperforming \texttt{SGP-NoVerify} ($0.680$ vs.\ $0.663$ at $d = 500$). In contrast, \texttt{CentroidPool} suffers $0.28$ precision and drops overall accuracy to $0.695$--$0.749$.
+\subsection{RQ1: Reliable Reactivation Under Fixed Delayed Feedback}
+Table~\ref{tab:reactivation} and Fig.~\ref{fig:delay}(a) report five-seed \texttt{RBF\_Reocc} results ($15$ total recurring transitions across five seeds). At $d = 200$, \texttt{SGP} achieves \textbf{1.000 precision and 1.000 recall ($15/15$)} with \textbf{0.0 false proactive switches}, $118.9$ samples of pre-label lead time, and delay-window accuracy \textbf{0.538} vs.\ DDM $0.238$ ($+30.0$ points) and \texttt{ErrorPool}/\texttt{SGP-NoProact} $0.249$ ($+28.9$ points; Oracle $0.879$). At $d = 500$, \texttt{SGP} reaches $413.0$ samples of lead time, lifting delay-window accuracy to \textbf{0.730} ($+49.5$ points over DDM $0.235$, $+45.9$ over \texttt{ErrorPool} $0.271$; overall Acc $0.787$ vs.\ DDM $0.739$, within $1.5$ points of the Oracle $0.802$, and $M_1 = 0.654$ vs.\ DDM $0.405$). Verification confirms $100\%$ of genuine proactive switches ($2.4/2.4$ at $d = 200$; $2.8/2.8$ at $d = 500$, $0$ false rollbacks), while routing $967$--$2{,}929$ stale labels back to originating concepts and dropping $252$--$305$ evicted/transient labels cleanly ($0$ misrouted). At $d = 500$, \texttt{SGP-ADWIN} attains lower recovery ($0.604$, precision $0.85$) than \texttt{SGP} ($0.730$) because ADWIN spawns more transient sub-concepts under long delay.
 
 \subsection{RQ2: Escaping the Reset-Blindness Trap (\texttt{RBF\_Trap})}
-Table~\ref{tab:reactivation} and Fig.~\ref{fig:delay}(b) expose why unverified proactive switching is unsafe. On \texttt{RBF\_Trap}, $C_0$ genuinely recurs at $t = 6000$ (\texttt{SGP} lifts $[6\text{k}, 6\text{k}\!+\!d)$ from $0.243$ to $0.625$ at $d = 200$ and $0.776$ at $d = 500$). At $t = 9000$, however, $P_1(X)$ recurs with flipped labels. Without verification, \texttt{SGP-NoVerify} switches to Concept~1, resets DDM, and falls into the Reset-Blindness Trap: Trap $[9\text{k}, 10\text{k})$ accuracy collapses to \textbf{0.215} ($d = 200$) and \textbf{0.174} ($d = 500$), dragging overall accuracy $-11.6$ and $-9.0$ points below DDM ($0.702$ vs.\ $0.818$; $0.653$ vs.\ $0.742$). \texttt{SGP-ADWIN-NoVerify} drops even harder to \textbf{0.089} on Trap $[9\text{k}, 10\text{k})$.
-
-Enabling \emph{Tentative Proactive Switching with Delayed-Label Verification} resolves the trap directly: upon observing $W_v = 80$ post-switch labels, \texttt{SGP} detects $e_c > e_s$, returns frozen Concept~1 uncorrupted to $\mathcal{P}$, and spawns $h_{\text{sh}}$ (\emph{Reject \& Spawn}: $1.0$--$1.2$/seed). Trap $[9\text{k}, 10\text{k})$ recovers by \textbf{+41.5 points} ($0.215 \rightarrow 0.630$ at $d = 200$) and \textbf{+46.9 points} for \texttt{SGP-ADWIN} ($0.089 \rightarrow 0.557$), restoring \texttt{SGP} to \textbf{top overall accuracy} across all causal methods at both $d = 200$ (\textbf{0.823} vs.\ DDM $0.818$, \texttt{SGP-NoProact} $0.809$) and $d = 500$ (\textbf{0.765} vs.\ DDM $0.742$).
+Table~\ref{tab:reactivation} and Fig.~\ref{fig:delay}(b) quantify the Reset-Blindness Trap. On \texttt{RBF\_Trap}, $C_0$ genuinely recurs at $t = 6000$ (\texttt{SGP} lifts $[6\text{k}, 6\text{k}\!+\!d)$ from $0.243$ to $0.654$ at $d = 200$ and $0.785$ at $d = 500$). At $t = 9000$, $P_1(X)$ recurs with flipped labels. Without verification, \texttt{SGP-NoVerify} switches to Concept~1, resets DDM, and stalls: Trap $[9\text{k}, 10\text{k})$ accuracy collapses to \textbf{0.088} ($d = 200$) and \textbf{0.271} ($d = 500$), pulling overall accuracy $-14.4$ points below DDM ($0.674$ vs.\ $0.818$). With \emph{Delayed-Label Verification and Rollback/Spawn}, \texttt{SGP} catches $100\%$ of traps at $d = 200$ (\emph{Confirm}: $1.0$, \emph{Spawn}: $1.0$, \emph{Rollback}: $0.0$), lifting Trap $[9\text{k}, 10\text{k})$ by \textbf{+48.7 points} ($0.088 \rightarrow 0.574$) and achieving the highest observed mean overall accuracy among evaluated causal methods (\textbf{0.821} at $d = 200$ vs.\ DDM $0.818$; \textbf{0.754} at $d = 500$ vs.\ DDM $0.742$). Crucially, keeping rejected IDs in $\mathcal{B}_{\text{blk}}$ eliminates \texttt{SGP-ADWIN} rollback ping-pong ($0.0$ rollbacks at $d = 200$), recovering Trap $[9\text{k}, 10\text{k})$ by $+36.7$ points ($0.241 \rightarrow 0.608$) at $d = 200$ and $+25.7$ points ($0.083 \rightarrow 0.340$) at $d = 500$.
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.74\textwidth]{fig4_ablation}
+    \includegraphics[width=0.72\textwidth]{fig4_ablation}
     \caption{Component ablation on \texttt{Sine\_Multi} ($24{,}000$ samples, $4$ recurring concepts) and extended \texttt{SEA\_Abr} ($20{,}000$ samples) over $3$ seeds ($K_{\max} = 2$).}
     \label{fig:ablation}
 \end{figure*}
 
-\subsection{RQ3: Boundary Conditions, Non-Degradation, and Ablation}
-Fig.~\ref{fig:delay}(c), Table~\ref{tab:nonrec_real}, and Fig.~\ref{fig:ablation} verify the three boundary guarantees:
+\subsection{RQ3: Boundary Controls, Non-Degradation, and Ablation}
+Fig.~\ref{fig:delay}(c), Table~\ref{tab:nonrec_real}, and Fig.~\ref{fig:ablation} verify the boundary controls:
 \begin{itemize}
-    \item \textbf{Pure real drift control (\texttt{Sine\_Reocc}):} With uniform $P(X)$, \texttt{SGP} triggers \textbf{0.0 false proactive switches} across all delays. As predicted theoretically, delay-window accuracy stays $\approx 0.03$ for every causal method until labels arrive, after which \texttt{SGP} achieves $1.000$ retrieval precision and top accuracy ($0.946, 0.889, 0.803$ at $d = 0, 200, 500$), whereas \texttt{CentroidPool} collapses ($0.805, 0.741, 0.667$).
-    \item \textbf{Pure virtual drift (\texttt{RBF\_Virtual}):} When $P(X)$ shifts while $P(Y \mid X)$ stays fixed, \texttt{SGP} ($0.802, 0.766$ at $d = 200, 500$) and \texttt{SGP-ADWIN} ($0.808, 0.782$) outperform DDM ($0.782, 0.714$) and ADWIN ($0.710, 0.688$) with zero negative transfer.
-    \item \textbf{Strictly non-recurring streams:} On \texttt{Agrawal\_NonRec} ($0 \rightarrow 2 \rightarrow 4 \rightarrow 6$), \texttt{SGP} records \textbf{0.0 false reuses} and matches DDM at $d = 0$ ($0.797$ vs.\ $0.797$); at $d = 200$, \texttt{SGP} ($0.763$) sits $0.6$ points below DDM ($0.769$) due to the $80$-sample probe delay, while \texttt{CentroidPool} drops to $0.697$. On \texttt{Agrawal\_Abr}, \texttt{SEA\_Abr}, and \texttt{SEA\_Grad} ($d = 0$), \texttt{SGP} matches DDM identically on $M_1$ ($0.468, 0.595, 0.525$) with $\text{FAR} = 0.000$ and matches or edges out accuracy ($0.826, 0.940, 0.941$).
-    \item \textbf{Component ablation (Fig.~\ref{fig:ablation}):} Disabling the safety gate (\texttt{SGP\_NoGate}) on \texttt{Sine\_Multi} drops post-drift accuracy by $8.7$ points ($0.810 \rightarrow 0.723$) via destructive reuses ($2.67$ vs.\ $0.67$). Disabling LRU (\texttt{SGP\_NoElim}) expands the pool to $4.33$ archived models (vs.\ $2.00$) for only $+1.1$ points.
+    \item \textbf{Pure real drift (\texttt{Sine\_Reocc}):} \texttt{SGP} triggers \textbf{0.0 false proactive switches} across all delays. Delay-window accuracy stays $\approx 0.03$--$0.04$ for every causal method until labels arrive, after which \texttt{SGP} and \texttt{SGP-ADWIN} reach $1.000$ precision and higher recurring recovery ($0.512$ and $0.533$ at $d = 200$ vs.\ DDM $0.467$), whereas \texttt{CentroidPool} collapses to $0.602$ ($d = 200$) and $0.486$ ($d = 500$).
+    \item \textbf{Pure virtual drift (\texttt{RBF\_Virtual}):} At $d = 200$, \texttt{SGP} ($0.780$) matches DDM ($0.782$, beating ADWIN $0.710$); at $d = 500$, \texttt{SGP} ($0.698$) sits $1.6$ points below DDM ($0.714$) due to tentative freeze overhead, whereas \texttt{SGP-ADWIN} ($0.715$) edges out DDM and beats ADWIN ($0.688$).
+    \item \textbf{Non-recurring streams:} On \texttt{Agrawal\_NonRec} ($0 \rightarrow 2 \rightarrow 4 \rightarrow 6$), \texttt{SGP} records \textbf{0.0 false reuses} ($0.797$ at $d = 0$; $0.765$ vs.\ DDM $0.769$ at $d = 200$ due to the $80$-sample probe, while \texttt{CentroidPool} falls to $0.688$). On \texttt{Agrawal\_Abr}, \texttt{SEA\_Abr}, and \texttt{SEA\_Grad} ($d = 0$), \texttt{SGP} matches DDM's $M_1$ ($0.468, 0.595, 0.525$) with $\text{FAR} = 0.000$.
+    \item \textbf{Ablation (Fig.~\ref{fig:ablation}):} Disabling the safety gate (\texttt{SGP\_NoGate}) drops \texttt{Sine\_Multi} post-drift accuracy by $8.7$ points ($0.810 \rightarrow 0.723$); disabling LRU (\texttt{SGP\_NoElim}) grows pool size to $4.33$ (vs.\ $2.00$) for $+1.1$ points.
 \end{itemize}
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.82\textwidth]{fig6_real_world}
+    \includegraphics[width=0.80\textwidth]{fig6_real_world}
     \caption{Real-world validation on \texttt{INSECTS} and \texttt{Elec2*} (unlabeled seasonal stream): (a) $M_1$ score ($d = 0$); (b) accuracy on \texttt{INSECTS} ($d = 0$ and \texttt{Ins\_Reocc} $d = 200$); (c) false/spurious alarm stability.}
     \label{fig:real_world}
 \end{figure*}
 
 \subsection{RQ4: Real-World Validation and Candid Failure Analysis}
-Table~\ref{tab:nonrec_real} and Fig.~\ref{fig:real_world} report single-pass live Kafka results on $202{,}296$ real samples without tuning.
-\begin{itemize}
-    \item \textbf{Real-world Reset-Blindness Escape ($d = 200$):} On \texttt{Ins\_Reocc\_Bal} at $d = 200$, \texttt{SGP-ADWIN-NoVerify} triggers one erroneous proactive switch at $t = 53{,}536$ (after the true segment-$0$ model had been evicted by LRU under prior false alarms) and gets trapped at $500$-sample recurring post-drift accuracy $0.028$ ($1000$-sample $0.070$). With delayed verification enabled, \texttt{SGP-ADWIN} immediately rejects and spawns, lifting $1000$-sample recovery $4.2\times$ ($0.070 \rightarrow 0.293$) and achieving \textbf{top overall accuracy of 0.655} across every method (beating ADWIN $0.640$, DDM $0.610$, \texttt{ErrorPool} $0.613$, and \texttt{SGP-NoProact} $0.609$). Under DDM, verified \texttt{SGP} catches two spurious proactive switches ($1$ rollback, $1$ spawn), improving accuracy over DDM ($0.631$ vs.\ $0.610$) though trailing ADWIN ($0.640$).
-    \item \textbf{Detector-agnostic gains and candid $d = 0$ trade-offs:} At $d = 0$, \texttt{SGP} (DDM) leads $M_1$ on all three \texttt{INSECTS} streams ($0.093, 0.234, 0.099$) with the fewest false alarms in exact stream order: \textbf{18} (\texttt{Ins\_Reocc}), \textbf{7} (\texttt{Ins\_Abr}), and \textbf{9} (\texttt{Ins\_Grad}) ($34$ total vs.\ $51$ DDM, $75$ ADWIN, $114$ Page-Hinkley). Wrapping ADWIN (\texttt{SGP-ADWIN}) achieves the highest overall accuracy on \texttt{Ins\_Reocc\_Bal} ($0.670$) and \texttt{Ins\_Abr\_Bal} ($0.645$), improves over standalone ADWIN on \texttt{Ins\_Grad\_Bal} ($0.651$ vs.\ $0.633$, though trailing DDM $0.657$ and tying ADWIN at $M_1 = 0.000$), and reduces ADWIN false alarms by $8.6\%$--$47.8\%$. Candidly, however, \texttt{SGP} (DDM) trails standalone DDM in $d = 0$ overall accuracy on \texttt{INSECTS} ($0.632$ vs.\ $0.645$ Reocc; $0.601$ vs.\ $0.623$ Abr; $0.656$ vs.\ $0.657$ Grad) and \texttt{Elec2} ($0.838$ vs.\ $0.845$). Forensic inspection on $6$-class \texttt{Ins\_Abr\_Bal} reveals why: during an $80$-sample probe ($\approx 13$ samples/class, below Hoeffding Tree's $200$-sample grace period), a cold-start shadow tree has not yet split, letting a mature $14\text{k}$-sample archived tree pass $\tau_{\text{safe}}$ and cause $3$ premature reuses before adapting.
-\end{itemize}
+Table~\ref{tab:nonrec_real} and Fig.~\ref{fig:real_world} evaluate $202{,}296$ real samples without tuning. At $d = 200$ on \texttt{Ins\_Reocc\_Bal}, verified \texttt{SGP} (DDM) lifts $500$-sample recurring post-drift accuracy $2.0\times$ over DDM (\textbf{0.310} vs.\ $0.156$; $1000$-sample \textbf{0.408} vs.\ DDM $0.307$ and ADWIN $0.300$) and improves overall accuracy over DDM ($0.631$ vs.\ $0.610$), \texttt{SGP-NoProact} ($0.608$), and \texttt{SGP-NoVerify} ($0.607$) while cleanly routing $3{,}744$ stale labels and dropping $1{,}637$ evicted labels. \texttt{SGP-ADWIN} reaches $0.643$ (comparable to ADWIN $0.640$ and \texttt{SGP-ADWIN-NoVerify} $0.645$), whereas \texttt{CentroidPool} collapses to $0.512$ ($500$-sample recovery $0.014$).
+
+At $d = 0$, \texttt{SGP} (DDM) leads $M_1$ across all three \texttt{INSECTS} streams ($0.093, 0.234, 0.099$) with the fewest false alarms in exact stream order: \textbf{18} (\texttt{Ins\_Reocc}), \textbf{7} (\texttt{Ins\_Abr}), and \textbf{9} (\texttt{Ins\_Grad}) ($34$ vs.\ $51$ DDM, $75$ ADWIN, $114$ Page-Hinkley). Wrapping ADWIN (\texttt{SGP-ADWIN}) attains the highest observed accuracy on \texttt{Ins\_Reocc\_Bal} ($0.670$) and \texttt{Ins\_Abr\_Bal} ($0.645$), improves over ADWIN on \texttt{Ins\_Grad\_Bal} ($0.651$ vs.\ $0.633$, though trailing DDM $0.657$ and tying ADWIN at $M_1 = 0.000$), and cuts ADWIN false alarms by $8.6\%$--$47.8\%$. Candidly, \texttt{SGP} (DDM) trails standalone DDM in $d = 0$ overall accuracy on \texttt{INSECTS} ($0.632$ vs.\ $0.645$ Reocc; $0.601$ vs.\ $0.623$ Abr; $0.656$ vs.\ $0.657$ Grad) and \texttt{Elec2} ($0.838$ vs.\ $0.845$). Forensic traces on $6$-class \texttt{Ins\_Abr\_Bal} reveal why: an $80$-sample probe ($\approx 13$ samples/class, below Hoeffding Tree's $200$-sample grace period) leaves the shadow tree unsplit, allowing a mature $14\text{k}$-sample archived tree to pass $\tau_{\text{safe}}$ and cause $3$ premature reuses.
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.80\textwidth]{fig7_level2_analysis}
+    \includegraphics[width=0.78\textwidth]{fig7_level2_analysis}
     \caption{Deployment cost and sensitivity analysis: (a) post-drift accuracy vs.\ compute latency on \texttt{Sine\_Reocc} against reset baselines and \texttt{ARF-10}; (b)--(c) $M_1$ sensitivity to $\theta_g$ and $W_p$.}
     \label{fig:pareto_sens}
 \end{figure*}
 
-\subsection{RQ5: Bounded Memory, Deployment Cost, and Sensitivity}
-Clean \texttt{tracemalloc} profiling confirms strictly bounded total memory $M_{\text{total}}$ (including the capped pending-label queue at $d = 200$): \texttt{SGP} peaks at \textbf{18.0\,KB} on \texttt{Sine\_Reocc} ($d = 0$), \textbf{101.7\,KB / 113.6\,KB} on $15$-feature \texttt{RBF\_Reocc} ($d = 0 / 200$, only $+11.9$\,KB for the $200$-sample queue and tentative slot), and \textbf{237.1\,KB / 264.5\,KB} on $80\text{k}$-sample $33$-feature \texttt{Ins\_Reocc\_Bal} ($d = 0 / 200$), independent of stream length.
+\subsection{RQ5: Bounded Memory Scaling, Deployment Cost, and Sensitivity}
+Clean \texttt{tracemalloc} profiling of $M_{\text{algorithm}}$ (decoupled from streaming evaluation logs) measures peak RAM at $18.5$\,KB on \texttt{Sine\_Reocc} ($d = 0$), $101.9 / 86.9$\,KB on \texttt{RBF\_Reocc} ($d = 0 / 200$), and $236.4 / 252.7$\,KB on $80\text{k}$-sample \texttt{Ins\_Reocc\_Bal} ($d = 0 / 200$). To test asymptotic scaling ($T \to \infty$), we stream $10\text{k} \rightarrow 1{,}000{,}000$ samples ($8$ features, $d = 200$, $200$ concept drifts, $192$ LRU evictions, \texttt{max\_alarm\_history=256}): live $M_{\text{algorithm}}$ stays flat from $50\text{k}$ to $1\text{M}$ samples (\textbf{977.4 $\rightarrow$ 843.5 $\rightarrow$ 952.1 $\rightarrow$ 1{,}077.5 $\rightarrow$ 1{,}062.2\,KB}; peak $1.44$\,MB) with $|\mathcal{P}| \le 5$, $|\mathcal{B}_{\text{blk}}| \le 4$, pending queue $= 200$, $49{,}320$ stale labels routed, $8{,}606$ dropped cleanly, and $0$ misrouted.
 
-Compute latency at $d = 0$ is $3.7$--$7.0\;\mu$s/sample on synthetic streams, $9.5\;\mu$s on $15$-D \texttt{RBF\_Reocc}, $7.0\;\mu$s on \texttt{Elec2}, and $19.4$--$20.0\;\mu$s on $33$-D \texttt{INSECTS}; enabling proactive EWMA monitoring at $d = 200$ raises latency to $22.0\;\mu$s on \texttt{RBF\_Reocc} and $52.3$--$60.1\;\mu$s on \texttt{Ins\_Reocc\_Bal} (still $> 16{,}000$ samples/s). Fig.~\ref{fig:pareto_sens}(a) shows that \texttt{SGP} matches a $10$-tree \texttt{ARF-10} ensemble's post-drift accuracy on \texttt{Sine\_Reocc} ($0.882$ vs.\ $0.882$) at $22.3\times$ lower latency ($4.3$ vs.\ $95.4\;\mu$s). In concurrent two-process Kafka runs, \texttt{SGP} sustains $18{,}629$ events/s ($p_{95} = 1.00$\,s) on \texttt{Sine\_Reocc} and $10{,}535$ events/s ($p_{95} = 4.06$\,s) on \texttt{Elec2}, delivering $2.7\times$--$2.8\times$ higher throughput than \texttt{ARF-10} ($6{,}889$ and $3{,}727$ events/s), while candidly trailing single-tree DDM ($35{,}759$ and $31{,}886$ events/s) due to gene bookkeeping. Fig.~\ref{fig:pareto_sens}(b)--(c) confirms flat stability across $\theta_g \in [0.06, 0.30]$ and $W_p \in [40, 120]$.
+Compute latency at $d = 0$ is $3.7$--$7.0\;\mu$s/sample (synthetic), $9.5\;\mu$s (\texttt{RBF\_Reocc}), $7.2\;\mu$s (\texttt{Elec2}), and $19.7$--$20.8\;\mu$s (\texttt{INSECTS}); proactive EWMA tracking at $d = 200$ raises latency to $19.5\;\mu$s (\texttt{RBF\_Reocc}) and $55.2$--$56.5\;\mu$s (\texttt{Ins\_Reocc\_Bal}). Fig.~\ref{fig:pareto_sens}(a) shows \texttt{SGP} matches \texttt{ARF-10}'s post-drift accuracy on \texttt{Sine\_Reocc} ($0.882$ vs.\ $0.882$) at $22.3\times$ lower algorithm latency ($4.3$ vs.\ $95.4\;\mu$s). In two-process single-node Kafka runs, \texttt{SGP} sustains $18{,}629$ events/s ($p_{95} = 1.00$\,s queueing latency) on \texttt{Sine\_Reocc} and $10{,}535$ events/s ($p_{95} = 4.06$\,s) on \texttt{Elec2}, delivering $2.7\times$--$2.8\times$ higher throughput than \texttt{ARF-10} ($6{,}889$ and $3{,}727$ events/s), while trailing single-tree DDM ($35{,}759$ and $31{,}886$ events/s). Fig.~\ref{fig:pareto_sens}(b)--(c) confirms broad stability across $\theta_g \in [0.06, 0.30]$ and $W_p \in [40, 120]$.
 
 \section{Conclusion, Limitations, and Future Work}
-This work tested a single thesis: reliable, bounded-memory recurring concept reactivation under delayed feedback without degrading non-recurring adaptation. By pairing $O(F)$ classification-aware statistical genes and stale-label isolation with \emph{Tentative Proactive Switching and Delayed-Label Verification}, \texttt{SGP} delivers $1.000$ reactivation precision/recall and $+35.3$--$+44.5$ delay-window accuracy points on $15$-feature \texttt{RBF\_Reocc} in $< 265$\,KB memory, breaks the Reset-Blindness Trap on adversarial \texttt{RBF\_Trap} ($+11.3$--$+12.1$ overall points over unverified switching) and real-world \texttt{Ins\_Reocc\_Bal} ($d = 200$, \texttt{SGP-ADWIN} $0.655$), and preserves zero-false-switch behavior on stationary-$P(X)$ and non-recurring streams.
+This study tested version-consistent, bounded-memory recurring concept reactivation under fixed delayed feedback. Combining $O(F)$ classification-aware genes, historical event-time error ($e_{\text{emit}}$) updates, and \emph{Tentative Proactive Switching with Delayed-Label Verification}, \texttt{SGP} achieves $1.000$ reactivation precision/recall ($15/15$) and $+30.0$--$+49.5$ delay-window accuracy points on \texttt{RBF\_Reocc}, escapes the Reset-Blindness Trap on \texttt{RBF\_Trap} ($+14.7$ overall points at $d = 200$), lifts $1000$-sample recurring recovery on real-world \texttt{Ins\_Reocc\_Bal} ($d = 200$) to $0.408$ ($+10.1$ points over DDM), keeps live $M_{\text{algorithm}}$ flat around $1.0$\,MB across $1\text{M}$ samples, and triggers $0$ false proactive switches on stationary-$P(X)$ and non-recurring controls.
 
-Two scientific boundaries remain. First, unsupervised $P(X)$ monitoring cannot reactivate pure real drift before labels arrive; integrating delay-aware geometric updates~\cite{wang2026dtgol} is a natural next step. Second, on high-dimensional streams ($F \gg 33$) or cold-start multi-class probes ($W_p < \text{grace\_period}$), scaling probe duration with class count and adding feature selection or lightweight sketches will further suppress premature reuses and per-sample delay overhead.
+Four limitations guide future work: (1) pure real drift remains unobservable before labels arrive and warrants coupling with delay-aware geometric updates~\cite{wang2026dtgol}; (2) fixed-delay evaluation should expand to random, long-tail, and out-of-order labels across separate Kafka feature/label topics; (3) statistical paired tests and class-aware probe sizing ($W_p, W_v$) are needed to cure cold-start multi-class premature reuses on \texttt{Ins\_Abr\_Bal}; and (4) direct empirical comparison against full FiCSUM~\cite{halstead2021ficsum}, ECPF~\cite{anderson2019ecpf}, and conformal martingales~\cite{eliades2025conformal} remains open for future journal extension.
 
-% Balanced automatically via flushend (if columns look uneven on Overleaf, uncomment \IEEEtriggeratref{7} and remove flushend)
-% \IEEEtriggeratref{7}
-\begin{thebibliography}{12}
+% Balanced automatically via flushend (if columns look uneven on Overleaf, uncomment \IEEEtriggeratref{8} and remove flushend)
+% \IEEEtriggeratref{8}
+\begin{thebibliography}{14}
 
 \bibitem{gunasekara2024recurrent}
 N.~Gunasekara, B.~Pfahringer, H.~M. Gomes, A.~Bifet, and Y.~S. Koh, ``Recurrent concept drifts on data streams,'' in \emph{Proc. 33rd Int. Joint Conf. Artif. Intell. (IJCAI)}, 2024, pp.~8029--8037.
@@ -349,6 +325,9 @@ L.~Iovine, G.~Ziffer, and E.~Della~Valle, ``Yet another concept drift benchmark?
 \bibitem{wang2026dtgol}
 Y.~Wang, Y.~He, D.~You, and D.~Wu, ``DT-GOL: Dual-track geometric online learning in nonstationary environment with label delay,'' \emph{arXiv:2606.22950}, Jun. 2026.
 
+\bibitem{alencar2026delayed}
+B.~Alencar \emph{et~al.}, ``Concept drift detection in delayed and partially labeled data streams: An experimental survey,'' \emph{Digit. Signal Process.}, vol.~182, Art.~no.~106325, 2026.
+
 \bibitem{zhan2026cep}
 T.~Zhan, M.~Jin, Y.~He, Y.~Liang, and S.~Pan, ``Continuous Evolution Pool: Taming recurring concept drift in online time series forecasting,'' \emph{arXiv:2506.14790v3}, 2026.
 
@@ -360,6 +339,9 @@ R.~Anderson, Y.~S. Koh, G.~Dobbie, and A.~Bifet, ``Recurring concept meta-learni
 
 \bibitem{halstead2021ficsum}
 B.~Halstead, Y.~S. Koh, P.~Riddle, R.~Pears, M.~Pechenizkiy, and A.~Bifet, ``Fingerprinting concepts in data streams with supervised and unsupervised meta-information,'' in \emph{Proc. IEEE 37th Int. Conf. Data Eng. (ICDE)}, 2021, pp.~1056--1067.
+
+\bibitem{eliades2025conformal}
+C.~Eliades and H.~Papadopoulos, ``A conformal martingales approach for recurrent concept drift,'' in \emph{Proc. 14th Symp. Conformal Probab. Predict. Appl. (COPA), PMLR}, vol.~266, 2025.
 
 \bibitem{li2026pool}
 D.~Li, M.~Fan, N.-K.~C. Nair, and K.~I.-K. Wang, ``Adaptive drift aware continual learning with pool-based model reuse for time series applications,'' \emph{Knowl.-Based Syst.}, 2026.

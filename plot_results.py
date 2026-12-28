@@ -733,7 +733,7 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
         axes[2].set_xticks(xc)
         axes[2].set_xticklabels([lbl for _, lbl in ctrl_ds], fontsize=8.0)
         axes[2].set_ylabel("Overall Accuracy (d=200)", fontsize=9.2)
-        axes[2].set_ylim(0.62, 1.02)
+        axes[2].set_ylim(0.55, 1.02)
         axes[2].set_title("(c) Boundary & Non-Degradation (d=200)", fontsize=9.8)
         axes[2].legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.92, edgecolor="none", fontsize=6.8, ncol=1, handlelength=1.2, labelspacing=0.20)
 

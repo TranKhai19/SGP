@@ -250,11 +250,12 @@ def run_kafka_multi(dataset: str, seed: int, delay: int, methods: list[str]) -> 
                             trk.record_label(obj.active_concept_id, true_c)
                         trk.check(t, true_c)
                     else:
-                        errs[m].append(0 if obj.active_model.predict_one(x) == y else 1)
-                        st["q"].append((t, x, y, true_c))
+                        yp = obj.active_model.predict_one(x)
+                        errs[m].append(0 if yp == y else 1)
+                        st["q"].append((t, x, y, yp, true_c))
                         if len(st["q"]) > delay:
-                            _, dx, dy, dc = st["q"].popleft()
-                            obj.step(t, dx, dy)
+                            _, dx, dy, ep, dc = st["q"].popleft()
+                            obj.step(t, dx, dy, emit_pred=ep)
                             if not obj._in_probe:
                                 trk.record_label(obj.active_concept_id, dc)
                             trk.check(t, true_c)
@@ -270,10 +271,10 @@ def run_kafka_multi(dataset: str, seed: int, delay: int, methods: list[str]) -> 
                         yp, _, cid = obj.observe_and_predict(t, x)
                         errs[m].append(0 if yp == y else 1)
                         trk.check(t, true_c)
-                        st["q"].append((t, x, y, cid, true_c))
+                        st["q"].append((t, x, y, yp, cid, true_c))
                         if len(st["q"]) > delay:
-                            et, dx, dy, ecid, dc = st["q"].popleft()
-                            obj.update_delayed_label(t, et, dx, dy, ecid)
+                            et, dx, dy, ep, ecid, dc = st["q"].popleft()
+                            obj.update_delayed_label(t, et, dx, dy, ecid, emit_pred=ep)
                             if et < obj.last_proactive_switch_t:
                                 trk.record_label(ecid, dc)
                             elif not obj._in_probe and not obj._in_verify:
@@ -361,6 +362,8 @@ def run_kafka_multi(dataset: str, seed: int, delay: int, methods: list[str]) -> 
                 "verify_conf": int(v_conf),
                 "verify_roll": int(v_roll),
                 "verify_spwn": int(v_spwn),
+                "stale_routed": 0 if kind != "sgp" else int(st["obj"].stale_labels_routed),
+                "stale_dropped": 0 if kind != "sgp" else int(st["obj"].stale_labels_dropped),
                 "avg_latency_us": round((tsec[m] / n) * 1e6, 2),
             }
         )
@@ -392,22 +395,30 @@ def run_memory_profile() -> list[dict[str, Any]]:
                     if det.drift_detected:
                         clf, det = tree.HoeffdingTreeClassifier(), drift.binary.DDM()
             else:
-                obj = ErrorPoolClassifier() if m == "ErrorPool" else (CentroidPoolClassifier() if m == "CentroidPool" else CEPPoolClassifier())
+                obj = (
+                    ErrorPoolClassifier(max_alarm_history=256)
+                    if m == "ErrorPool"
+                    else (
+                        CentroidPoolClassifier(max_alarm_history=256)
+                        if m == "CentroidPool"
+                        else CEPPoolClassifier(max_alarm_history=256)
+                    )
+                )
                 for t, x, y, _, _ in data:
                     if delay == 0:
                         obj.step(t, x, y)
                     elif m == "SGP":
-                        _, _, cid = obj.observe_and_predict(t, x)
-                        q.append((t, x, y, cid))
+                        yp, _, cid = obj.observe_and_predict(t, x)
+                        q.append((t, x, y, yp, cid))
                         if len(q) > delay:
-                            et, dx, dy, ecid = q.popleft()
-                            obj.update_delayed_label(t, et, dx, dy, ecid)
+                            et, dx, dy, ep, ecid = q.popleft()
+                            obj.update_delayed_label(t, et, dx, dy, ecid, emit_pred=ep)
                     else:
-                        obj.active_model.predict_one(x)
-                        q.append((t, x, y))
+                        yp = obj.active_model.predict_one(x)
+                        q.append((t, x, y, yp))
                         if len(q) > delay:
-                            _, dx, dy = q.popleft()
-                            obj.step(t, dx, dy)
+                            _, dx, dy, ep = q.popleft()
+                            obj.step(t, dx, dy, emit_pred=ep)
             _, peak_b = tracemalloc.get_traced_memory()
             tracemalloc.stop()
             rows.append({"dataset": ds, "delay": delay, "samples": len(data), "method": m, "peak_memory_kb": round(peak_b / 1024.0, 1)})
