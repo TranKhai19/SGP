@@ -151,7 +151,7 @@ When label lag is detected automatically ($\text{arrived} - \text{labeled} \ge 3
 \begin{algorithmic}[1]
 \REQUIRE Unlabeled $(t, \mathbf{x}_t)$ at arrival; delayed $(t_{\text{emit}}, \mathbf{x}, y, \text{id}_{\text{emit}})$ at $t$
 \STATE \textbf{On arrival $(t, \mathbf{x}_t)$:} update $G_{\text{win}}^{\text{glob}}(\mathbf{x}_t)$ if lag $\ge 30$
-\IF{not probing/verifying \textbf{and} $d_{\text{act}} > \mu_d + 3\sigma_d$ \textbf{and} $\exists i^* \notin \mathcal{B}_{\text{blk}}: d_{i^*} \le 0.60\,d_{\text{act}}$ for $20$ steps}
+\IF{not probing/verifying \textbf{and} $d_{\text{act}} > \max(0.025,\, \mu_d + 3\sigma_d)$ \textbf{and} $\exists i^* \notin \mathcal{B}_{\text{blk}}: d_{i^*} \le 0.60\,d_{\text{act}}$ for $20$ steps}
     \STATE Pop $h_{\text{cand}} \leftarrow \mathcal{P}[i^*]$; hold $h_{\text{prev}}$; freeze both; init $h_{\text{sh}}, \mathcal{B}_v \leftarrow \emptyset$; $t_{\text{sw}} \leftarrow t$; $\texttt{in\_verify} \leftarrow \text{True}$
 \ENDIF
 \STATE Predict $\hat{y}_t$ via $h_{\text{cand}}$ (if $|\mathcal{B}_v| < 15$) or lowest-error in $\{h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}}\}$
@@ -235,11 +235,11 @@ All experiments run over Docker Apache Kafka (KRaft mode) on macOS (Apple M1, $1
 
 Baselines include single-tree DDM, ADWIN ($\delta = 0.002$), and Page-Hinkley; controlled in-house re-implementations under equal pool/probe budgets ($K_{\max} = 5, W_p = 80$) of \texttt{ErrorPool} (CPF-style error-only selection, no genes) and \texttt{CentroidPool} (RCD-style $P(X)$ mean-only matching, no safety gate); an \textbf{Oracle} switching instantly to the true concept tree at $t^*$; and \texttt{ARF-10} ($10$-tree Adaptive Random Forest) for deployment cost comparison. All \texttt{SGP} runs use fixed defaults ($K_{\max} = 5, W_p = W_v = 80, \theta_g = 0.15, \tau_{\text{safe}} = 0.95, N_{\min} = 300$) without per-dataset tuning.
 
-To measure reactivation directly without leaking ground truth into any algorithm, an offline tracker tags each archived concept with its majority ground-truth concept ID and reports: \textbf{Reactivation Precision/Recall}, \textbf{Proactive TP/FP}, \textbf{Pre-Label Lead Time} ($t^* + d - t_{\text{sw}}$), \textbf{Delay-Window Accuracy} over $[t^*, t^* + d)$, \textbf{Recurring Post-Drift Accuracy} over $[t^*, t^* + 500)$, \textbf{Trap Recovery} over $[9000, 10000)$, bounded $M_1$ ($D_{\max} = 1000$)~\cite{iovine2026benchmark}, compute latency ($\mu$s/sample, with \texttt{tracemalloc} decoupled), and clean peak RAM (KB). Because repeated seeds on four datasets violate dataset-level independence for Friedman--Nemenyi tests, we report per-dataset five-seed means and standard deviations directly rather than pooled dataset-seed rank tests.
+To measure reactivation directly without leaking ground truth into any algorithm, an offline tracker tags each archived concept with its majority ground-truth concept ID and reports: \textbf{Reactivation Precision/Recall}, \textbf{Proactive TP/FP}, \textbf{Pre-Label Lead Time} ($t^* + d - t_{\text{sw}}$), \textbf{Delay-Window Accuracy} over $[t^*, t^* + d)$, \textbf{Recurring Post-Drift Accuracy} over $[t^*, t^* + 500)$, \textbf{Trap Recovery} over $[9000, 10000)$, bounded $M_1$ ($D_{\max} = 1000$)~\cite{iovine2026benchmark}, compute latency ($\mu$s/sample, with \texttt{tracemalloc} decoupled), and clean peak RAM (KB). Because repeated seeds on four datasets violate dataset-level independence for Friedman--Nemenyi tests, we report per-dataset five-seed means directly (full per-seed logs and standard deviations are included in the public repository).
 
 \begin{table*}[!t]
 \centering
-\caption{Non-Recurring Synthetic Benchmarks (5-Seed Mean $\pm$ Std, $d = 0$) and Deterministic Real-World Streams (\texttt{INSECTS} \& \texttt{Elec2}).}
+\caption{Synthetic Benchmarks (5-Seed Mean, $d = 0$) and Deterministic Real-World Streams (\texttt{INSECTS} \& \texttt{Elec2}).}
 \label{tab:nonrec_real}
 \footnotesize
 \renewcommand{\arraystretch}{0.88}
@@ -330,6 +330,8 @@ This work tested a single thesis: reliable, bounded-memory recurring concept rea
 
 Two scientific boundaries remain. First, unsupervised $P(X)$ monitoring cannot reactivate pure real drift before labels arrive; integrating delay-aware geometric updates~\cite{wang2026dtgol} is a natural next step. Second, on high-dimensional streams ($F \gg 33$) or cold-start multi-class probes ($W_p < \text{grace\_period}$), scaling probe duration with class count and adding feature selection or lightweight sketches will further suppress premature reuses and per-sample delay overhead.
 
+% Balanced automatically via flushend (if columns look uneven on Overleaf, uncomment \IEEEtriggeratref{7} and remove flushend)
+% \IEEEtriggeratref{7}
 \begin{thebibliography}{12}
 
 \bibitem{gunasekara2024recurrent}
