@@ -37,12 +37,12 @@
 \makeatother
 
 % Balanced IEEE-safe float spacing
-\setlength{\textfloatsep}{5.0pt plus 1.5pt minus 1.5pt}
-\setlength{\dbltextfloatsep}{6.0pt plus 1.5pt minus 1.5pt}
-\setlength{\floatsep}{4.5pt plus 1.5pt minus 1.5pt}
-\setlength{\dblfloatsep}{4.5pt plus 1.5pt minus 1.5pt}
-\setlength{\abovecaptionskip}{2.5pt}
-\setlength{\belowcaptionskip}{1.5pt}
+\setlength{\textfloatsep}{4.5pt plus 1.2pt minus 1.2pt}
+\setlength{\dbltextfloatsep}{5.0pt plus 1.2pt minus 1.2pt}
+\setlength{\floatsep}{4.0pt plus 1.2pt minus 1.2pt}
+\setlength{\dblfloatsep}{4.0pt plus 1.2pt minus 1.2pt}
+\setlength{\abovecaptionskip}{2.0pt}
+\setlength{\belowcaptionskip}{1.0pt}
 \renewcommand{\topfraction}{0.92}
 \renewcommand{\dbltopfraction}{0.92}
 \setcounter{dbltopnumber}{2}
@@ -85,7 +85,7 @@ Rather than proposing an ad-hoc collection of modules, this paper evaluates one 
 
 \begin{figure}[!t]
     \centering
-    \includegraphics[width=0.78\columnwidth]{fig0_pipeline}
+    \includegraphics[width=0.70\columnwidth]{fig0_pipeline}
     \caption{Closed-loop Kafka--River and \texttt{SGP} workflow under bounded fixed delay ($d \le d_{\max}$), cycling through prediction with provenance, $O(F)$ gene tracking, tentative reactivation with delayed verification, and stale-label routing.}
     \label{fig:pipeline}
 \end{figure}
@@ -162,14 +162,15 @@ with $\le K_{\max} + 2$ trees/genes, mutually exclusive transient buffers $\le 8
 
 \begin{table*}[!t]
 \centering
-\caption{Direct Reactivation Reliability and Reset-Blindness Trap Escape Over Live Kafka (P0-Fixed, 5-Seed Mean; \texttt{RBF\_Reocc} and \texttt{RBF\_Trap}).}
+\caption{Direct Reactivation Reliability and Reset-Blindness Trap Escape Over Live Kafka (5-Seed Mean; \texttt{RBF\_Reocc} and \texttt{RBF\_Trap}).}
 \label{tab:reactivation}
-\footnotesize
-\renewcommand{\arraystretch}{0.88}
-\setlength{\tabcolsep}{3.6pt}
+\scriptsize
+\renewcommand{\arraystretch}{0.86}
+\setlength{\tabcolsep}{3.0pt}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{llcccccccc}
 \toprule
-Dataset & Method & $d$ & Acc $\uparrow$ & RecPost $\uparrow$ & DelayWin $[t^*, t^*\!+\!d)$ $\uparrow$ & Trap $[9\text{k},10\text{k})$ $\uparrow$ & Prec / Rec $\uparrow$ & ProTP / FP & Lead (samp) \\
+Dataset & Method & $d$ & Acc $\uparrow$ & RecPost $\uparrow$ & DelayWin $\uparrow$ & Trap $[9\text{k},10\text{k})$ $\uparrow$ & Prec / Rec $\uparrow$ & ProTP / FP & Lead \\
 \midrule
 \multirow{10}{*}{\texttt{RBF\_Reocc}}
  & Oracle (upper bound) & 200 & 0.846 & 0.879 & 0.879 & -- & -- & 0 / 0 & -- \\
@@ -195,13 +196,14 @@ Dataset & Method & $d$ & Acc $\uparrow$ & RecPost $\uparrow$ & DelayWin $[t^*, t
  & \textbf{\texttt{SGP} (Verified)} & 500 & \textbf{0.754} & \textbf{0.785} & \textbf{0.785} & 0.366 & 0.80 / 1.00 & 1.0 / 0.4$^\dagger$ & 427.8 \\
  & \texttt{SGP-ADWIN-NoVerify} / \textbf{\texttt{SGP-ADWIN}} & 500 & 0.642 / 0.721 & 0.535 / 0.535 & 0.535 / 0.535 & 0.083 / 0.340 & 0.45 / 0.45 & 0.4 / 1.0$^\dagger$ & 170.4 \\
 \bottomrule
-\multicolumn{10}{l}{\scriptsize $^\dagger$Tentative switches triggered by the $P_1(X)$ trap at $t=9000$ are caught via Verification (\emph{Reject \& Spawn}: $1.0$/seed at $d=200$, $0$ rollbacks), escaping Reset-Blindness.}
-\end{tabular}
+\multicolumn{10}{l}{\scriptsize $^\dagger$Tentative switches triggered by the $P_1(X)$ trap at $t=9000$ are caught via Verification (\emph{Reject \& Spawn}: $1.0$/seed at $d=200$, $0$ rollbacks). DelayWin covers $[t^*, t^*+d)$; Lead is in samples.}
+\end{tabular}%
+}
 \end{table*}
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.88\textwidth]{fig5_delay_robustness}
+    \includegraphics[width=0.80\textwidth]{fig5_delay_robustness}
     \caption{Five-seed fixed-delay evaluation over live Apache Kafka: (a) \texttt{RBF\_Reocc} recurring post-drift accuracy vs.\ $d \in \{0, 50, 200, 500\}$ against Oracle and pool baselines; (b) \texttt{RBF\_Trap} Reset-Blindness Trap escape comparing unverified vs.\ verified \texttt{SGP}; (c) boundary controls at $d = 200$.}
     \label{fig:delay}
 \end{figure*}
@@ -221,9 +223,10 @@ Baselines include single-tree DDM, ADWIN ($\delta = 0.002$), and Page-Hinkley; t
 \centering
 \caption{Synthetic Benchmarks (5-Seed Mean, $d = 0$) and Deterministic Real-World Streams (\texttt{INSECTS} \& \texttt{Elec2}).}
 \label{tab:nonrec_real}
-\footnotesize
-\renewcommand{\arraystretch}{0.88}
-\setlength{\tabcolsep}{3.5pt}
+\scriptsize
+\renewcommand{\arraystretch}{0.86}
+\setlength{\tabcolsep}{3.0pt}
+\resizebox{\textwidth}{!}{%
 \begin{tabular}{llccccccc}
 \toprule
 Dataset & Method & $M_1 \uparrow$ & FAR $\downarrow$ & False Alarms $\downarrow$ & Acc $\uparrow$ & Post-Acc $\uparrow$ & Reuses / Pool & $\mu$s/sample $\downarrow$ \\
@@ -250,7 +253,8 @@ Dataset & Method & $M_1 \uparrow$ & FAR $\downarrow$ & False Alarms $\downarrow$
  & \texttt{SGP-ADW-NoVer} / \textbf{\texttt{SGP-ADWIN}} & 0.039 / 0.038 & 0.949 / 0.950 & 37 / 38 & \textbf{0.645} / 0.643 & 0.305 / 0.274 & 13 / 13 & 56.2 / 55.2 \\
 \bottomrule
 \multicolumn{9}{l}{\scriptsize *Unlabeled seasonal stream (no ground-truth drift points). Synthetic ADWIN and Page-Hinkley attain lower $M_1$ ($0.077$--$0.553$) and higher FAR ($0.200$--$0.779$).}
-\end{tabular}
+\end{tabular}%
+}
 \end{table*}
 
 \section{Experimental Results and Discussion}
@@ -263,7 +267,7 @@ Table~\ref{tab:reactivation} and Fig.~\ref{fig:delay}(b) quantify the Reset-Blin
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.72\textwidth]{fig4_ablation}
+    \includegraphics[width=0.64\textwidth]{fig4_ablation}
     \caption{Component ablation on \texttt{Sine\_Multi} ($24{,}000$ samples, $4$ recurring concepts) and extended \texttt{SEA\_Abr} ($20{,}000$ samples) over $3$ seeds ($K_{\max} = 2$).}
     \label{fig:ablation}
 \end{figure*}
@@ -279,7 +283,7 @@ Fig.~\ref{fig:delay}(c), Table~\ref{tab:nonrec_real}, and Fig.~\ref{fig:ablation
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.80\textwidth]{fig6_real_world}
+    \includegraphics[width=0.72\textwidth]{fig6_real_world}
     \caption{Real-world validation on \texttt{INSECTS} and \texttt{Elec2*} (unlabeled seasonal stream): (a) $M_1$ score ($d = 0$); (b) accuracy on \texttt{INSECTS} ($d = 0$ and \texttt{Ins\_Reocc} $d = 200$); (c) false/spurious alarm stability.}
     \label{fig:real_world}
 \end{figure*}
@@ -291,7 +295,7 @@ At $d = 0$, \texttt{SGP} (DDM) leads $M_1$ across all three \texttt{INSECTS} str
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.78\textwidth]{fig7_level2_analysis}
+    \includegraphics[width=0.70\textwidth]{fig7_level2_analysis}
     \caption{Deployment cost and sensitivity analysis: (a) post-drift accuracy vs.\ compute latency on \texttt{Sine\_Reocc} against reset baselines and \texttt{ARF-10}; (b)--(c) $M_1$ sensitivity to $\theta_g$ and $W_p$.}
     \label{fig:pareto_sens}
 \end{figure*}
