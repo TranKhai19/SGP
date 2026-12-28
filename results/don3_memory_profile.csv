@@ -1,0 +1,13 @@
+dataset,samples,method,peak_memory_kb
+Sine_Reocc,10000,DDM,4.2
+Sine_Reocc,10000,ErrorPool,12.4
+Sine_Reocc,10000,CentroidPool,13.3
+Sine_Reocc,10000,SGP,17.0
+RBF_Reocc,18000,DDM,4.5
+RBF_Reocc,18000,ErrorPool,22.9
+RBF_Reocc,18000,CentroidPool,18.4
+RBF_Reocc,18000,SGP,100.7
+Ins_Reocc_Bal,79986,DDM,7.6
+Ins_Reocc_Bal,79986,ErrorPool,37.4
+Ins_Reocc_Bal,79986,CentroidPool,30.1
+Ins_Reocc_Bal,79986,SGP,236.1

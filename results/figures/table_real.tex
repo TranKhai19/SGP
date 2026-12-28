@@ -9,25 +9,25 @@
 \toprule
 Dataset & Method & $M_1 \uparrow$ & $\text{TDR} \uparrow$ & $\text{FAR} \downarrow$ & False Alarms $\downarrow$ & Acc $\uparrow$ & Post-Acc $\uparrow$ & Reuses/Pool & $\mu$s/samp $\downarrow$ \\
 \midrule
-\multirow{4}{*}{\texttt{Ins\_Reocc\_Bal}} & ADWIN & 0.0531 & \textbf{1.000} & 0.946 & 35 & \textbf{0.6618} & \textbf{0.6480} & 0/0 & \textbf{9.6} \\
- & DDM & 0.0572 & \textbf{1.000} & 0.939 & 31 & 0.6450 & 0.5820 & 0/0 & 11.7 \\
- & PageHinkley & 0.0347 & \textbf{1.000} & 0.963 & 52 & 0.6557 & 0.6330 & 0/0 & 10.9 \\
- & \texttt{SGP} & \textbf{0.0925} & \textbf{1.000} & \textbf{0.900} & \textbf{18} & 0.6317 & 0.5970 & 2/4 & 83.8 \\
+\multirow{4}{*}{\texttt{Ins\_Reocc\_Bal}} & ADWIN & 0.0531 & \textbf{1.000} & 0.946 & 35 & \textbf{0.6618} & \textbf{0.6480} & 0/0 & 9.0 \\
+ & DDM & 0.0572 & \textbf{1.000} & 0.939 & 31 & 0.6450 & 0.5820 & 0/0 & 7.9 \\
+ & PageHinkley & 0.0347 & \textbf{1.000} & 0.963 & 52 & 0.6557 & 0.6330 & 0/0 & \textbf{7.4} \\
+ & \texttt{SGP} & \textbf{0.0925} & \textbf{1.000} & \textbf{0.900} & \textbf{18} & 0.6317 & 0.5970 & 2/4 & 27.6 \\
 \midrule
-\multirow{4}{*}{\texttt{Ins\_Abr\_Bal}} & ADWIN & 0.1132 & \textbf{0.800} & 0.852 & 23 & \textbf{0.6381} & \textbf{0.5012} & 0/0 & \textbf{8.1} \\
- & DDM & 0.2329 & \textbf{0.800} & \textbf{0.636} & \textbf{7} & 0.6226 & 0.4304 & 0/0 & 10.3 \\
- & PageHinkley & 0.0619 & \textbf{0.800} & 0.907 & 39 & 0.6142 & 0.4184 & 0/0 & 9.4 \\
- & \texttt{SGP} & \textbf{0.2337} & \textbf{0.800} & \textbf{0.636} & \textbf{7} & 0.6013 & 0.4544 & 4/5 & 70.8 \\
+\multirow{4}{*}{\texttt{Ins\_Abr\_Bal}} & ADWIN & 0.1132 & \textbf{0.800} & 0.852 & 23 & \textbf{0.6381} & \textbf{0.5012} & 0/0 & 6.6 \\
+ & DDM & 0.2329 & \textbf{0.800} & \textbf{0.636} & \textbf{7} & 0.6226 & 0.4304 & 0/0 & 6.4 \\
+ & PageHinkley & 0.0619 & \textbf{0.800} & 0.907 & 39 & 0.6142 & 0.4184 & 0/0 & \textbf{6.0} \\
+ & \texttt{SGP} & \textbf{0.2337} & \textbf{0.800} & \textbf{0.636} & \textbf{7} & 0.6013 & 0.4544 & 4/5 & 21.3 \\
 \midrule
-\multirow{4}{*}{\texttt{Ins\_Grad\_Bal}} & ADWIN & 0.0000 & 0.000 & 1.000 & 17 & 0.6329 & 0.5240 & 0/0 & \textbf{9.1} \\
- & DDM & 0.0713 & \textbf{1.000} & 0.929 & 13 & \textbf{0.6569} & 0.5560 & 0/0 & 11.8 \\
- & PageHinkley & 0.0000 & 0.000 & 1.000 & 23 & 0.6299 & \textbf{0.5600} & 0/0 & 11.1 \\
- & \texttt{SGP} & \textbf{0.0994} & \textbf{1.000} & \textbf{0.900} & \textbf{9} & 0.6557 & 0.5460 & 0/5 & 80.4 \\
+\multirow{4}{*}{\texttt{Ins\_Grad\_Bal}} & ADWIN & 0.0000 & 0.000 & 1.000 & 17 & 0.6329 & 0.5240 & 0/0 & 8.5 \\
+ & DDM & 0.0713 & \textbf{1.000} & 0.929 & 13 & \textbf{0.6569} & 0.5560 & 0/0 & \textbf{6.4} \\
+ & PageHinkley & 0.0000 & 0.000 & 1.000 & 23 & 0.6299 & \textbf{0.5600} & 0/0 & 6.7 \\
+ & \texttt{SGP} & \textbf{0.0994} & \textbf{1.000} & \textbf{0.900} & \textbf{9} & 0.6557 & 0.5460 & 0/5 & 23.1 \\
 \midrule
-\multirow{4}{*}{\texttt{Elec2}} & ADWIN & -- & -- & -- & 56 & 0.8297 & -- & 0/0 & \textbf{4.4} \\
- & DDM & -- & -- & -- & 160 & \textbf{0.8447} & -- & 0/0 & 6.6 \\
- & PageHinkley & -- & -- & -- & \textbf{29} & 0.8120 & -- & 0/0 & 6.0 \\
- & \texttt{SGP} & -- & -- & -- & 112 & 0.8383 & -- & 22/5 & 25.4 \\
+\multirow{4}{*}{\texttt{Elec2}} & ADWIN & -- & -- & -- & 56 & 0.8297 & -- & 0/0 & 3.1 \\
+ & DDM & -- & -- & -- & 160 & \textbf{0.8447} & -- & 0/0 & 4.1 \\
+ & PageHinkley & -- & -- & -- & \textbf{29} & 0.8120 & -- & 0/0 & \textbf{2.7} \\
+ & \texttt{SGP} & -- & -- & -- & 112 & 0.8383 & -- & 22/5 & 8.7 \\
 \bottomrule
 \end{tabular}
 \end{table*}

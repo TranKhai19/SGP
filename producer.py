@@ -72,6 +72,20 @@ def _iter_synthetic_stream(
             iter(datasets.synth.Agrawal(classification_function=0, seed=seed)),
             iter(datasets.synth.Agrawal(classification_function=2, seed=seed + 1000)),
         ]
+    elif dataset == "RBF_Reocc":
+        # Hard 15-feature, 4-class, 20-centroid recurring stream cycling 0 -> 1 -> 2 -> 0 -> 1 -> 2
+        streams = [
+            iter(
+                datasets.synth.RandomRBF(
+                    seed_model=seed * 10 + c + 1,
+                    seed_sample=seed + c * 100,
+                    n_classes=4,
+                    n_features=15,
+                    n_centroids=20,
+                )
+            )
+            for c in range(3)
+        ]
     else:
         raise ValueError(f"Unsupported synthetic dataset: {dataset}")
 
@@ -209,6 +223,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "Sine_Reocc",
             "Sine_Multi",
             "Agrawal_Abr",
+            "RBF_Reocc",
             "Ins_Abr_Bal",
             "Ins_Grad_Bal",
             "Ins_Reocc_Bal",

@@ -199,6 +199,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Ablation: disable pool elimination (unbounded pool).",
     )
     parser.add_argument(
+        "--no-proactive",
+        action="store_true",
+        help="Disable auto-activated unsupervised global-gene proactive switching under delay.",
+    )
+    parser.add_argument(
+        "--track-memory",
+        action="store_true",
+        help="Enable tracemalloc peak memory profiling (off by default to avoid latency overhead).",
+    )
+    parser.add_argument(
         "--idle-timeout",
         type=int,
         default=8,
@@ -240,6 +250,7 @@ def main() -> None:
         cooldown_samples=args.cooldown,
         use_global_gene=not args.no_global_gene,
         use_local_gene=not args.no_local_gene,
+        proactive_enabled=not args.no_proactive,
     )
 
     method_names = list(baselines.keys()) + [cep_label]
@@ -281,7 +292,8 @@ def main() -> None:
         f"observer='{args.observer}')..."
     )
 
-    tracemalloc.start()
+    if args.track_memory:
+        tracemalloc.start()
     try:
         idle_count = 0
         received_any = False
@@ -375,18 +387,19 @@ def main() -> None:
                 )
                 row[f"{name}_alarm"] = alarm_flag
 
-            # 2. Run CEP_Pool
+            # 2. Run CEP_Pool (SGP)
             t0 = time.perf_counter()
             if eff_delay <= 0:
                 _, cep_err, cep_drifted = cep.step(t, x, y)
             else:
-                cep_pred = cep.active_model.predict_one(x)
+                cep_pred, pro_drifted, cep_cid = cep.observe_and_predict(t, x)
                 cep_err = 0 if cep_pred == y else 1
-                cep_drifted = False
-                delay_queues[cep_label].append((t, x, y, cep_err))
+                cep_drifted = pro_drifted
+                delay_queues[cep_label].append((t, x, y, cep_cid))
                 if len(delay_queues[cep_label]) > eff_delay:
-                    _, dx, dy, _ = delay_queues[cep_label].popleft()
-                    _, _, cep_drifted = cep.step(t, dx, dy)
+                    emit_t, dx, dy, emit_cid = delay_queues[cep_label].popleft()
+                    sup_drifted = cep.update_delayed_label(t, emit_t, dx, dy, emit_cid)
+                    cep_drifted = cep_drifted or sup_drifted
 
             method_time_sec[cep_label] += time.perf_counter() - t0
             total_seen[cep_label] += 1
@@ -405,8 +418,11 @@ def main() -> None:
             log_rows.append(row)
 
     finally:
-        _, peak_mem_bytes = tracemalloc.get_traced_memory()
-        tracemalloc.stop()
+        if args.track_memory:
+            _, peak_mem_bytes = tracemalloc.get_traced_memory()
+            tracemalloc.stop()
+        else:
+            peak_mem_bytes = 0
         consumer.close()
 
     if not log_rows:

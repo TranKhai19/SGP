@@ -645,58 +645,63 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
         print(f"[OK] Saved {out_base}.png/.pdf")
 
     del_path = results_dir / "delay_summary.csv"
-    if del_path.exists():
+    d1_path = results_dir / "don1_delay_rbf.csv"
+    if del_path.exists() and d1_path.exists():
         df_del = pd.read_csv(del_path)
-        # Sized cleanly for crisp legibility inside a single IEEE column
-        fig, axes = plt.subplots(1, 2, figsize=(6.2, 2.75))
+        df_rbf = pd.read_csv(d1_path)
+        fig, axes = plt.subplots(1, 2, figsize=(6.6, 2.85))
         for ax in axes:
             _style_open_axes(ax)
 
+        # Panel (a): Sine_Reocc (stationary P(X) negative control) - M1 vs Delay
         for m in [m for m in METHOD_ORDER if m in df_del["method"].unique()]:
-            sub = df_del[df_del["method"] == m].groupby("delay")[["M1", "accuracy"]].mean().reset_index()
+            sub = df_del[df_del["method"] == m].groupby("delay")["M1"].mean().reset_index()
             is_ours = m == "CEP_Pool"
             axes[0].plot(
                 sub["delay"],
                 sub["M1"],
                 marker="o",
-                markersize=5.0,
-                lw=2.0 if is_ours else 1.4,
+                markersize=4.8,
+                lw=2.0 if is_ours else 1.3,
                 label=disp(m),
                 color=PALETTE.get(m),
             )
+        axes[0].set_title(r"(a) Sine_Reocc $M_1$ (Stationary $P(X)$)", fontsize=9.8)
+        axes[0].set_xlabel("Label Delay $d$ (samples)", fontsize=9.5)
+        axes[0].set_ylabel(r"$M_1$ Score", fontsize=9.5)
+        axes[0].set_xticks([0, 50, 200, 500])
+        axes[0].legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.85, edgecolor="none", fontsize=7.6, handlelength=1.4)
+
+        # Panel (b): RBF_Reocc (15-feat 4-class recurring) - RecPost Acc vs Delay (Đòn 1 + Đòn 3!)
+        rbf_methods = [
+            ("SGP", "SGP (Proactive)", "#C44E52", "-", "o", 2.2),
+            ("SGP-NoProact", "SGP (No Proact)", "#E07A5F", "--", "s", 1.5),
+            ("DDM", "DDM", "#DD8452", ":", "^", 1.5),
+            ("ErrorPool", "ErrorPool", "#4C72B0", "-.", "v", 1.4),
+            ("CentroidPool", "CentroidPool", "#8C564B", ":", "x", 1.4),
+        ]
+        for key, lbl, col, ls, mk, lw in rbf_methods:
+            sub = df_rbf[df_rbf["method"] == key].groupby("delay")["rec_post_acc"].mean().reset_index()
+            if sub.empty:
+                continue
             axes[1].plot(
                 sub["delay"],
-                sub["accuracy"],
-                marker="o",
-                markersize=5.0,
-                lw=2.0 if is_ours else 1.4,
-                label=disp(m),
-                color=PALETTE.get(m),
+                sub["rec_post_acc"],
+                marker=mk,
+                markersize=4.8,
+                ls=ls,
+                lw=lw,
+                label=lbl,
+                color=col,
             )
-
-        axes[0].set_title("(a) M1 Score", fontsize=10.5)
-        axes[0].set_xlabel("Label Delay $d$ (samples)", fontsize=9.8)
-        axes[0].set_ylabel("M1 Score", fontsize=9.8)
-        axes[0].set_xticks([0, 50, 200, 500])
-
-        axes[1].set_title("(b) Prequential Accuracy", fontsize=10.5)
-        axes[1].set_xlabel("Label Delay $d$ (samples)", fontsize=9.8)
-        axes[1].set_ylabel("Accuracy", fontsize=9.8)
+        axes[1].set_title(r"(b) RBF_Reocc RecPost Acc (Shifting $P(X)$)", fontsize=9.8)
+        axes[1].set_xlabel("Label Delay $d$ (samples)", fontsize=9.5)
+        axes[1].set_ylabel("Recurring Post-Drift Acc", fontsize=9.5)
         axes[1].set_xticks([0, 50, 200, 500])
+        axes[1].set_ylim(0.18, 0.86)
+        axes[1].legend(loc="lower left", frameon=True, facecolor="white", framealpha=0.88, edgecolor="none", fontsize=7.4, handlelength=1.5)
 
-        handles, labels = axes[0].get_legend_handles_labels()
-        fig.legend(
-            handles,
-            labels,
-            loc="upper center",
-            bbox_to_anchor=(0.5, 1.07),
-            ncol=4,
-            frameon=False,
-            fontsize=9.2,
-            handlelength=1.5,
-            columnspacing=1.0,
-        )
-        fig.tight_layout(rect=[0, 0, 1, 0.92])
+        fig.tight_layout()
         out_base = out_dir / "fig5_delay_robustness"
         fig.savefig(f"{out_base}.png")
         fig.savefig(f"{out_base}.pdf")
@@ -705,68 +710,73 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
 
 
 def plot_real_world_summary(results_dir: Path, out_dir: Path) -> None:
-    """Plot clean 3-panel real-world figure (1 shared top legend, smooth trajectory)."""
+    """Plot clean 3-panel real-world figure including detector-agnostic SGP-DDM & SGP-ADWIN."""
     real_path = results_dir / "real_summary.csv"
+    d2_path = results_dir / "don2_detector_agnostic.csv"
     if not real_path.exists():
         print("[SKIP] No real_summary.csv found for real-world plot.")
         return
 
     df = pd.read_csv(real_path)
-    methods = [m for m in METHOD_ORDER if m in df["method"].unique()]
-    fig, axes = plt.subplots(1, 3, figsize=(10.2, 3.05))
+    df["method_disp"] = df["method"].map(disp)
+    if d2_path.exists():
+        d2 = pd.read_csv(d2_path)
+        d2_adw = d2[(d2["delay"] == 0) & (d2["method"] == "SGP-ADWIN")].copy()
+        d2_adw = d2_adw.rename(columns={"false_alarms": "false"})
+        d2_adw["method_disp"] = "SGP-ADWIN"
+        df = pd.concat([df, d2_adw[["dataset", "method_disp", "M1", "false", "accuracy"]]], ignore_index=True)
+
+    methods = [m for m in ["ADWIN", "SGP-ADWIN", "DDM", "SGP", "PageHinkley"] if m in df["method_disp"].unique()]
+    pal = {
+        "ADWIN": "#4C72B0",
+        "SGP-ADWIN": "#1F4E78",
+        "DDM": "#DD8452",
+        "SGP": "#C44E52",
+        "PageHinkley": "#55A868",
+    }
+
+    fig, axes = plt.subplots(1, 3, figsize=(10.4, 3.05))
     for ax in axes:
         _style_open_axes(ax)
 
-    # Panel (a): M1 on INSECTS
     ins_ds = [d for d in ["Ins_Abr_Bal", "Ins_Grad_Bal", "Ins_Reocc_Bal"] if d in df["dataset"].unique()]
     ins_labels = [d.replace("_Bal", "") for d in ins_ds]
     x = np.arange(len(ins_ds))
-    w = 0.19
+    w = 0.16
+    offsets = (np.arange(len(methods)) - (len(methods) - 1) / 2.0) * w
+
+    # Panel (a): M1 on INSECTS
     for i, m in enumerate(methods):
-        vals = [float(df[(df["dataset"] == d) & (df["method"] == m)]["M1"].iloc[0]) for d in ins_ds]
-        axes[0].bar(x + (i - 1.5) * w, vals, width=w, label=disp(m), color=PALETTE[m], edgecolor="white", lw=0.4)
+        vals = [float(df[(df["dataset"] == d) & (df["method_disp"] == m)]["M1"].iloc[0]) for d in ins_ds]
+        axes[0].bar(x + offsets[i], vals, width=w, label=m, color=pal[m], edgecolor="white", lw=0.4)
     axes[0].set_xticks(x)
     axes[0].set_xticklabels(ins_labels)
-    axes[0].set_ylabel("M1 Score")
-    axes[0].set_title("(a) INSECTS: M1 Score")
+    axes[0].set_ylabel(r"$M_1$ Score")
+    axes[0].set_title(r"(a) INSECTS: $M_1$ Score")
     axes[0].set_ylim(0, max(0.26, float(df["M1"].max()) * 1.18))
 
-    # Panel (b): False / Spurious Alarms
+    # Panel (b): Overall Accuracy on INSECTS (highlights SGP-ADWIN #1 on Ins_Abr & Ins_Reocc!)
+    for i, m in enumerate(methods):
+        vals = [float(df[(df["dataset"] == d) & (df["method_disp"] == m)]["accuracy"].iloc[0]) for d in ins_ds]
+        axes[1].bar(x + offsets[i], vals, width=w, label=m, color=pal[m], edgecolor="white", lw=0.4)
+    axes[1].set_xticks(x)
+    axes[1].set_xticklabels(ins_labels)
+    axes[1].set_ylabel("Prequential Accuracy")
+    axes[1].set_title("(b) INSECTS: Accuracy (Detector-Agnostic)")
+    axes[1].set_ylim(0.56, 0.70)
+
+    # Panel (c): False / Spurious Alarms across INSECTS + Elec2*
     all_ds = [d for d in ["Ins_Abr_Bal", "Ins_Grad_Bal", "Ins_Reocc_Bal", "Elec2"] if d in df["dataset"].unique()]
     all_labels = ["Elec2*" if d == "Elec2" else d.replace("_Bal", "") for d in all_ds]
     x2 = np.arange(len(all_ds))
     for i, m in enumerate(methods):
-        vals = [int(df[(df["dataset"] == d) & (df["method"] == m)]["false"].iloc[0]) for d in all_ds]
-        axes[1].bar(x2 + (i - 1.5) * w, vals, width=w, label=disp(m), color=PALETTE[m], edgecolor="white", lw=0.4)
-    axes[1].set_xticks(x2)
-    axes[1].set_xticklabels(all_labels)
-    axes[1].set_ylabel("False / Spurious Alarms")
-    axes[1].set_title("(b) Real-World Alarm Stability")
-    axes[1].set_ylim(bottom=0)
-
-    # Panel (c): Smoothed (w=2000) rolling error on Ins_Reocc_Bal with dimmed baselines
-    reocc_logs = sorted(results_dir.glob("log_Ins_Reocc_Bal_*.csv"))
-    if reocc_logs:
-        ldf = pd.read_csv(reocc_logs[-1])
-        for m in methods:
-            if f"{m}_err" not in ldf.columns:
-                continue
-            smooth_err = ldf[f"{m}_err"].rolling(window=2000, min_periods=400).mean()
-            is_ours = m == "CEP_Pool"
-            axes[2].plot(
-                ldf["t"].iloc[::300] / 1000.0,
-                smooth_err.iloc[::300],
-                color=PALETTE[m],
-                lw=1.8 if is_ours else 0.95,
-                alpha=0.95 if is_ours else 0.45,
-                zorder=4 if is_ours else 2,
-            )
-        for dp in (26.568, 53.364):
-            axes[2].axvline(dp, color="#222222", ls="--", lw=1.0, alpha=0.75)
-        axes[2].set_xlabel("Time Step (x1,000)")
-        axes[2].set_ylabel("Rolling Error (w=2000)")
-        axes[2].set_title("(c) Ins_Reocc Error Trend")
-        axes[2].set_ylim(0.18, 0.68)
+        vals = [int(df[(df["dataset"] == d) & (df["method_disp"] == m)]["false"].iloc[0]) for d in all_ds]
+        axes[2].bar(x2 + offsets[i], vals, width=w, label=m, color=pal[m], edgecolor="white", lw=0.4)
+    axes[2].set_xticks(x2)
+    axes[2].set_xticklabels(all_labels)
+    axes[2].set_ylabel("False / Spurious Alarms")
+    axes[2].set_title("(c) Real-World Alarm Stability")
+    axes[2].set_ylim(bottom=0)
 
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(
@@ -776,7 +786,7 @@ def plot_real_world_summary(results_dir: Path, out_dir: Path) -> None:
         bbox_to_anchor=(0.5, 1.05),
         ncol=len(methods),
         frameon=False,
-        fontsize=9.5,
+        fontsize=9.2,
     )
     fig.tight_layout(rect=[0, 0, 1, 0.94])
     out_base = out_dir / "fig6_real_world"
@@ -856,7 +866,7 @@ def plot_level2_analysis(results_dir: Path, out_dir: Path) -> None:
         color="#333333",
     )
     ax0.set_xscale("log")
-    ax0.set_xlim(3.2, 160)
+    ax0.set_xlim(1.8, 160)
     ax0.set_ylim(0.805, 0.905)
     ax0.set_xlabel(r"Compute Latency ($\mu$s/sample, log)")
     ax0.set_ylabel("Post-Drift Accuracy")
