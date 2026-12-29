@@ -919,7 +919,7 @@ def plot_level2_analysis(results_dir: Path, out_dir: Path) -> None:
         color="#333333",
     )
     ax0.set_xscale("log")
-    ax0.set_xlim(1.8, 160)
+    ax0.set_xlim(1.0, 160)
     ax0.set_ylim(0.805, 0.905)
     ax0.set_xlabel(r"Compute Latency ($\mu$s/sample, log)")
     ax0.set_ylabel("Post-Drift Accuracy")
