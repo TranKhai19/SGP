@@ -236,6 +236,54 @@ class TestSGPInvariants(unittest.TestCase):
         self.assertLessEqual(len(sgp.alarms), 5)
         self.assertEqual(sgp.evictions, 22)
 
+    def test_invariant8_mcnemar_gate_rejects_statistically_insignificant_margin(self) -> None:
+        # Candidate beats shadow by only 2 samples (n10=6, n01=4 -> z = 2/sqrt(10)=0.63 < 1.64) -> MUST REJECT!
+        sgp = CEPPoolClassifier(
+            model_factory=lambda: _ConstModel(0),
+            detector_factory=_SpyDetector,
+            probe_size=10,
+            use_mcnemar_gate=True,
+            mcnemar_z=1.64,
+        )
+        cand_entry = _make_mature_entry(cid=1, pred=1, mean_x=0.0, n=350)
+        sgp.pool = [cand_entry]
+        sgp._in_probe = True
+        sgp._excluded_concept_id = 0
+        sgp._probe_gene = cand_entry.gene
+        sgp._shadow_model = _ConstModel(0)
+        sgp._shadow_errors = 6
+        sgp._shadow_err_seq = [1] * 6 + [0] * 4
+        sgp._pool_probe_errors = [4]  # 4 <= 0.95 * 6 passes raw ratio, but fails McNemar!
+        sgp._pool_n10 = [6]
+        sgp._pool_n01 = [4]
+        sgp._probe_buffer = [({"f0": 0.0}, 1)] * 10
+        sgp._finalize_probe(100)
+        self.assertEqual(sgp.pool_reuses, 0)
+
+        # Now candidate clearly beats shadow (n10=9, n01=1 -> z = 8/sqrt(10)=2.53 >= 1.64) -> MUST ACCEPT!
+        sgp2 = CEPPoolClassifier(
+            model_factory=lambda: _ConstModel(0),
+            detector_factory=_SpyDetector,
+            probe_size=10,
+            use_mcnemar_gate=True,
+            mcnemar_z=1.64,
+        )
+        cand2 = _make_mature_entry(cid=1, pred=1, mean_x=0.0, n=350)
+        sgp2.pool = [cand2]
+        sgp2._in_probe = True
+        sgp2._excluded_concept_id = 0
+        sgp2._probe_gene = cand2.gene
+        sgp2._shadow_model = _ConstModel(0)
+        sgp2._shadow_errors = 9
+        sgp2._shadow_err_seq = [1] * 9 + [0]
+        sgp2._pool_probe_errors = [1]
+        sgp2._pool_n10 = [9]
+        sgp2._pool_n01 = [1]
+        sgp2._probe_buffer = [({"f0": 0.0}, 1)] * 10
+        sgp2._finalize_probe(100)
+        self.assertEqual(sgp2.pool_reuses, 1)
+        self.assertEqual(sgp2.active_concept_id, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

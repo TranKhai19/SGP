@@ -212,6 +212,8 @@ class CEPPoolClassifier:
         gene_threshold: float = 0.15,
         safety_ratio: float = 0.95,
         use_safety_gate: bool = True,
+        use_mcnemar_gate: bool = True,
+        mcnemar_z: float = 1.64,
         min_archive_samples: int = 300,
         cooldown_samples: int = 0,
         use_global_gene: bool = True,
@@ -222,7 +224,8 @@ class CEPPoolClassifier:
         proactive_z: float = 3.0,
         proactive_min_div: float = 0.025,
         proactive_ratio: float = 0.60,
-        proactive_persist: int = 20,
+        scan_stride: int = 5,
+        proactive_persist: int = 4,
         proactive_cooldown: int = 300,
         verify_proactive: bool = True,
         verify_size: int = 80,
@@ -236,6 +239,8 @@ class CEPPoolClassifier:
         self.gene_threshold = gene_threshold
         self.safety_ratio = safety_ratio
         self.use_safety_gate = use_safety_gate
+        self.use_mcnemar_gate = use_mcnemar_gate
+        self.mcnemar_z = mcnemar_z
         self.min_archive_samples = min_archive_samples
         self.cooldown_samples = cooldown_samples
         self.use_global_gene = use_global_gene
@@ -246,6 +251,7 @@ class CEPPoolClassifier:
         self.proactive_z = proactive_z
         self.proactive_min_div = proactive_min_div
         self.proactive_ratio = proactive_ratio
+        self.scan_stride = max(1, int(scan_stride))
         self.proactive_persist = proactive_persist
         self.proactive_cooldown = proactive_cooldown
         self.verify_proactive = verify_proactive
@@ -284,6 +290,8 @@ class CEPPoolClassifier:
         self._shadow_errors: int = 0
         self._shadow_err_seq: list[int] = []
         self._pool_probe_errors: list[int] = []
+        self._pool_n10: list[int] = []
+        self._pool_n01: list[int] = []
         self._excluded_concept_id: int | None = None
 
         # Auto-activated unsupervised global-gene tracker for delayed feedback (d >= trigger)
@@ -347,6 +355,8 @@ class CEPPoolClassifier:
         self._shadow_errors = 0
         self._shadow_err_seq = []
         self._pool_probe_errors = [0] * len(self.pool)
+        self._pool_n10 = [0] * len(self.pool)
+        self._pool_n01 = [0] * len(self.pool)
         self.detector = self.detector_factory()
 
     def _finalize_probe(self, t: int) -> None:
@@ -364,10 +374,16 @@ class CEPPoolClassifier:
                 best_dist = gene_dist
                 best_idx = idx
 
-        # Stage 2: Probe-error safety gate prevents reusing stale concepts on high-D shifts
+        # Stage 2: Probe-error + paired McNemar statistical significance safety gate
         if best_idx is not None and self.use_safety_gate:
             if self._pool_probe_errors[best_idx] > self.safety_ratio * self._shadow_errors:
                 best_idx = None
+            elif self.use_mcnemar_gate:
+                n10 = self._pool_n10[best_idx]  # shadow wrong, candidate right
+                n01 = self._pool_n01[best_idx]  # shadow right, candidate wrong
+                tot_diff = n10 + n01
+                if tot_diff == 0 or (n10 - n01) < self.mcnemar_z * math.sqrt(tot_diff):
+                    best_idx = None
 
         # Asymmetric detector reset:
         # - On reuse: clean reset so DDM's built-in warm-start avoids p_min ~= 0 alarm cascades
@@ -403,6 +419,8 @@ class CEPPoolClassifier:
         self._shadow_model = None
         self._shadow_err_seq = []
         self._pool_probe_errors = []
+        self._pool_n10 = []
+        self._pool_n01 = []
         self._cooldown_remaining = self.cooldown_samples
 
     def _unlab_global_distance(self, gene: StatisticalGene) -> float:
@@ -442,99 +460,101 @@ class CEPPoolClassifier:
 
             if self._pro_cd_rem > 0:
                 self._pro_cd_rem -= 1
-            elif (
-                not self._in_probe
-                and not self._in_verify
-                and self._unlab_n >= 50
-                and self.active_gene.total_n >= self.min_archive_samples
-                and self.pool
-            ):
-                d_act = self._unlab_global_distance(self.active_gene)
-                sd_stat = self._active_self_dist
-                div_thresh = (
-                    max(self.proactive_min_div, sd_stat.mean + self.proactive_z * sd_stat.std)
-                    if sd_stat.n >= 100
-                    else max(self.proactive_min_div, 0.04)
-                )
-                if d_act > div_thresh:
-                    best_idx: int | None = None
-                    best_d = float("inf")
-                    for idx, entry in enumerate(self.pool):
-                        if entry.gene.total_n < self.min_archive_samples:
-                            continue
-                        if entry.concept_id in self._pro_blocked_cids:
-                            continue
-                        d_i = self._unlab_global_distance(entry.gene)
-                        if d_i < best_d:
-                            best_d = d_i
-                            best_idx = idx
-                    if best_idx is not None and best_d <= self.proactive_ratio * d_act:
-                        cand_cid = self.pool[best_idx].concept_id
-                        if cand_cid == self._pro_cand_cid:
-                            self._pro_streak += 1
+            elif (self._unlab_n % self.scan_stride) == 0:
+                min_sd_obs = max(20, 100 // self.scan_stride)
+                if (
+                    not self._in_probe
+                    and not self._in_verify
+                    and self._unlab_n >= 50
+                    and self.active_gene.total_n >= self.min_archive_samples
+                    and self.pool
+                ):
+                    d_act = self._unlab_global_distance(self.active_gene)
+                    sd_stat = self._active_self_dist
+                    div_thresh = (
+                        max(self.proactive_min_div, sd_stat.mean + self.proactive_z * sd_stat.std)
+                        if sd_stat.n >= min_sd_obs
+                        else max(self.proactive_min_div, 0.04)
+                    )
+                    if d_act > div_thresh:
+                        best_idx: int | None = None
+                        best_d = float("inf")
+                        for idx, entry in enumerate(self.pool):
+                            if entry.gene.total_n < self.min_archive_samples:
+                                continue
+                            if entry.concept_id in self._pro_blocked_cids:
+                                continue
+                            d_i = self._unlab_global_distance(entry.gene)
+                            if d_i < best_d:
+                                best_d = d_i
+                                best_idx = idx
+                        if best_idx is not None and best_d <= self.proactive_ratio * d_act:
+                            cand_cid = self.pool[best_idx].concept_id
+                            if cand_cid == self._pro_cand_cid:
+                                self._pro_streak += 1
+                            else:
+                                self._pro_cand_cid = cand_cid
+                                self._pro_streak = 1
+                            if self._pro_streak >= self.proactive_persist:
+                                # Pop target FIRST so archiving outgoing model can never evict target
+                                self.alarms.append(t)
+                                reused = self.pool.pop(best_idx)
+                                prev_entry = PoolEntry(
+                                    model=self.active_model,
+                                    gene=self.active_gene,
+                                    concept_id=self.active_concept_id,
+                                    created_at=t,
+                                    last_used=t,
+                                    usage_count=1,
+                                    self_dist=self._active_self_dist,
+                                )
+                                reused.last_used = t
+                                reused.usage_count += 1
+                                self.active_model = reused.model
+                                self.active_gene = reused.gene
+                                self.active_concept_id = reused.concept_id
+                                self._active_self_dist = reused.self_dist
+                                self.proactive_switches += 1
+                                self.last_proactive_switch_t = t
+                                self.last_switch_t = t
+                                self.detector = self.detector_factory()
+                                self._pro_cand_cid = None
+                                self._pro_streak = 0
+                                self._pro_cd_rem = self.proactive_cooldown
+                                proactive_drifted = True
+
+                                if self.verify_proactive:
+                                    # Enter TENTATIVE state: keep prev & cand frozen until W_v delayed labels verify
+                                    self._in_verify = True
+                                    self._verify_count = 0
+                                    self._verify_buffer = []
+                                    self._verify_gene = StatisticalGene(
+                                        self.use_global_gene, self.use_local_gene
+                                    )
+                                    self._tent_prev_entry = prev_entry
+                                    self._tent_cand_entry = reused
+                                    self._tent_shadow_model = self.model_factory()
+                                    self._tent_cand_errors = 0
+                                    self._tent_prev_errors = 0
+                                    self._tent_shadow_errors = 0
+                                    self._tent_shadow_err_seq = []
+                                else:
+                                    self._insert_pool_entry(prev_entry)
+                                    self.pool_reuses += 1
                         else:
-                            self._pro_cand_cid = cand_cid
-                            self._pro_streak = 1
-                        if self._pro_streak >= self.proactive_persist:
-                            # Pop target FIRST so archiving outgoing model can never evict target
-                            self.alarms.append(t)
-                            reused = self.pool.pop(best_idx)
-                            prev_entry = PoolEntry(
-                                model=self.active_model,
-                                gene=self.active_gene,
-                                concept_id=self.active_concept_id,
-                                created_at=t,
-                                last_used=t,
-                                usage_count=1,
-                                self_dist=self._active_self_dist,
-                            )
-                            reused.last_used = t
-                            reused.usage_count += 1
-                            self.active_model = reused.model
-                            self.active_gene = reused.gene
-                            self.active_concept_id = reused.concept_id
-                            self._active_self_dist = reused.self_dist
-                            self.proactive_switches += 1
-                            self.last_proactive_switch_t = t
-                            self.last_switch_t = t
-                            self.detector = self.detector_factory()
                             self._pro_cand_cid = None
                             self._pro_streak = 0
-                            self._pro_cd_rem = self.proactive_cooldown
-                            proactive_drifted = True
-
-                            if self.verify_proactive:
-                                # Enter TENTATIVE state: keep prev & cand frozen until W_v delayed labels verify
-                                self._in_verify = True
-                                self._verify_count = 0
-                                self._verify_buffer = []
-                                self._verify_gene = StatisticalGene(
-                                    self.use_global_gene, self.use_local_gene
-                                )
-                                self._tent_prev_entry = prev_entry
-                                self._tent_cand_entry = reused
-                                self._tent_shadow_model = self.model_factory()
-                                self._tent_cand_errors = 0
-                                self._tent_prev_errors = 0
-                                self._tent_shadow_errors = 0
-                                self._tent_shadow_err_seq = []
-                            else:
-                                self._insert_pool_entry(prev_entry)
-                                self.pool_reuses += 1
                     else:
+                        self._active_self_dist.update(d_act)
                         self._pro_cand_cid = None
                         self._pro_streak = 0
-                else:
-                    self._active_self_dist.update(d_act)
-                    self._pro_cand_cid = None
-                    self._pro_streak = 0
-            elif (
-                not self._in_probe
-                and not self._in_verify
-                and self._unlab_n >= 50
-                and self.active_gene.total_n >= 100
-            ):
-                self._active_self_dist.update(self._unlab_global_distance(self.active_gene))
+                elif (
+                    not self._in_probe
+                    and not self._in_verify
+                    and self._unlab_n >= 50
+                    and self.active_gene.total_n >= 100
+                ):
+                    self._active_self_dist.update(self._unlab_global_distance(self.active_gene))
 
         if self._in_verify:
             # Preserve exact prediction provenance: return the concept_id of the model that
@@ -747,8 +767,13 @@ class CEPPoolClassifier:
             self._shadow_errors += sh_err
             self._shadow_err_seq.append(sh_err)
             for idx, entry in enumerate(self.pool):
-                if entry.model.predict_one(x) != y:
+                c_err = 0 if entry.model.predict_one(x) == y else 1
+                if c_err:
                     self._pool_probe_errors[idx] += 1
+                if sh_err == 1 and c_err == 0:
+                    self._pool_n10[idx] += 1
+                elif sh_err == 0 and c_err == 1:
+                    self._pool_n01[idx] += 1
 
             self._shadow_model.learn_one(x, y)
             assert self._probe_gene is not None
@@ -826,6 +851,8 @@ class ErrorPoolClassifier(CEPPoolClassifier):
         self._shadow_model = None
         self._shadow_err_seq = []
         self._pool_probe_errors = []
+        self._pool_n10 = []
+        self._pool_n01 = []
         self._cooldown_remaining = self.cooldown_samples
 
 
@@ -889,4 +916,6 @@ class CentroidPoolClassifier(CEPPoolClassifier):
         self._shadow_model = None
         self._shadow_err_seq = []
         self._pool_probe_errors = []
+        self._pool_n10 = []
+        self._pool_n01 = []
         self._cooldown_remaining = self.cooldown_samples
