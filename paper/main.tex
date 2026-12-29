@@ -85,7 +85,7 @@ Rather than proposing an ad-hoc collection of modules, this paper evaluates one 
 
 \begin{figure}[!t]
     \centering
-    \includegraphics[width=0.70\columnwidth]{fig0_pipeline}
+    \includegraphics[width=0.66\columnwidth]{fig0_pipeline}
     \caption{Closed-loop Kafka--River and \texttt{SGP} workflow under bounded fixed delay ($d \le d_{\max}$), cycling through prediction with provenance, $O(F)$ gene tracking, tentative reactivation with delayed verification, and stale-label routing.}
     \label{fig:pipeline}
 \end{figure}
@@ -203,7 +203,7 @@ Dataset & Method & $d$ & Acc $\uparrow$ & RecPost $\uparrow$ & DelayWin $\uparro
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.80\textwidth]{fig5_delay_robustness}
+    \includegraphics[width=0.76\textwidth]{fig5_delay_robustness}
     \caption{Five-seed fixed-delay evaluation over live Apache Kafka: (a) \texttt{RBF\_Reocc} recurring post-drift accuracy vs.\ $d \in \{0, 50, 200, 500\}$ against Oracle and pool baselines; (b) \texttt{RBF\_Trap} Reset-Blindness Trap escape comparing unverified vs.\ verified \texttt{SGP}; (c) boundary controls at $d = 200$.}
     \label{fig:delay}
 \end{figure*}
@@ -267,7 +267,7 @@ Table~\ref{tab:reactivation} and Fig.~\ref{fig:delay}(b) quantify the Reset-Blin
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.64\textwidth]{fig4_ablation}
+    \includegraphics[width=0.60\textwidth]{fig4_ablation}
     \caption{Component ablation on \texttt{Sine\_Multi} ($24{,}000$ samples, $4$ recurring concepts) and extended \texttt{SEA\_Abr} ($20{,}000$ samples) over $3$ seeds ($K_{\max} = 2$).}
     \label{fig:ablation}
 \end{figure*}
@@ -283,7 +283,7 @@ Fig.~\ref{fig:delay}(c), Table~\ref{tab:nonrec_real}, and Fig.~\ref{fig:ablation
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.72\textwidth]{fig6_real_world}
+    \includegraphics[width=0.68\textwidth]{fig6_real_world}
     \caption{Real-world validation on \texttt{INSECTS} and \texttt{Elec2*} (unlabeled seasonal stream): (a) $M_1$ score ($d = 0$); (b) accuracy on \texttt{INSECTS} ($d = 0$ and \texttt{Ins\_Reocc} $d = 200$); (c) false/spurious alarm stability.}
     \label{fig:real_world}
 \end{figure*}
@@ -295,7 +295,7 @@ At $d = 0$, \texttt{SGP} (DDM) leads $M_1$ across all three \texttt{INSECTS} str
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.70\textwidth]{fig7_level2_analysis}
+    \includegraphics[width=0.66\textwidth]{fig7_level2_analysis}
     \caption{Deployment cost and sensitivity analysis: (a) post-drift accuracy vs.\ compute latency on \texttt{Sine\_Reocc} against reset baselines and \texttt{ARF-10}; (b)--(c) $M_1$ sensitivity to $\theta_g$ and $W_p$.}
     \label{fig:pareto_sens}
 \end{figure*}
