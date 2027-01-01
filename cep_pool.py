@@ -758,8 +758,8 @@ class CEPPoolClassifier:
             return False
 
         # Outside verification: if label was emitted before the latest supervised switch by a
-        # different concept (or transient shadow), route/drop instead of feeding active detector.
-        if not self._in_probe and emit_t < self.last_switch_t and emit_cid != self.active_concept_id:
+        # different concept (even if currently probing), route/drop instead of contaminating probe/active.
+        if emit_t < self.last_switch_t and emit_cid != self.active_concept_id:
             self._route_stale_label(emit_cid, x, y)
             return False
 

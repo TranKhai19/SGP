@@ -134,6 +134,22 @@ class TestSGPInvariants(unittest.TestCase):
         self.assertEqual(len(cand_entry.model.learned), 1)
         self.assertEqual(sgp.stale_labels_dropped, 4)
 
+        # (g) Stale label from an older concept arriving while in_probe=True MUST NOT leak into probing
+        sgp._in_probe = True
+        sgp._probe_count = 0
+        sgp._probe_buffer = []
+        sgp._probe_gene = StatisticalGene()
+        sgp._shadow_model = _ConstModel(0)
+        sgp._shadow_errors = 0
+        sgp._shadow_err_seq = []
+        sgp._pool_probe_errors = [0] * len(sgp.pool)
+        sgp._pool_n10 = [0] * len(sgp.pool)
+        sgp._pool_n01 = [0] * len(sgp.pool)
+        sgp.update_delayed_label(215, emit_t=150, x={"f0": 9.9}, y=0, emit_cid=77, emit_pred=0)
+        self.assertEqual(sgp._probe_count, 0)
+        self.assertEqual(len(sgp._shadow_model.learned), 0)
+        self.assertEqual(sgp.stale_labels_dropped, 5)
+
     def test_invariant3_prediction_provenance_in_verify_and_probe(self) -> None:
         sgp = CEPPoolClassifier(model_factory=lambda: _ConstModel(1), detector_factory=_SpyDetector)
         prev_entry = _make_mature_entry(cid=10, pred=0, mean_x=0.0)
