@@ -318,6 +318,20 @@ class CEPPoolClassifier:
         self._tent_prev_errors: int = 0
         self._tent_shadow_errors: int = 0
         self._tent_shadow_err_seq: list[int] = []
+        self._active_from_shadow: bool = False
+
+    @staticmethod
+    def _mcnemar_significant(n10: int, n01: int, z_crit: float = 1.64, alpha: float = 0.05) -> bool:
+        """One-sided paired McNemar/sign test: exact binomial for n < 20, Yates-corrected z for n >= 20."""
+        n = n10 + n01
+        if n == 0 or n10 <= n01:
+            return False
+        if n < 20:
+            # Exact one-sided binomial p-value P(Bin(n, 0.5) >= n10)
+            p_val = sum(math.comb(n, k) for k in range(n10, n + 1)) / (1 << n)
+            return p_val <= alpha
+        # Yates continuity-corrected one-sided z-statistic
+        return (n10 - n01 - 1.0) >= z_crit * math.sqrt(n)
 
     def _insert_pool_entry(self, entry: PoolEntry) -> None:
         if entry.gene.total_n < self.min_archive_samples:
@@ -374,15 +388,14 @@ class CEPPoolClassifier:
                 best_dist = gene_dist
                 best_idx = idx
 
-        # Stage 2: Probe-error + paired McNemar statistical significance safety gate
+        # Stage 2: Probe-error + exact/Yates one-sided paired McNemar statistical safety gate
         if best_idx is not None and self.use_safety_gate:
             if self._pool_probe_errors[best_idx] > self.safety_ratio * self._shadow_errors:
                 best_idx = None
             elif self.use_mcnemar_gate:
                 n10 = self._pool_n10[best_idx]  # shadow wrong, candidate right
                 n01 = self._pool_n01[best_idx]  # shadow right, candidate wrong
-                tot_diff = n10 + n01
-                if tot_diff == 0 or (n10 - n01) < self.mcnemar_z * math.sqrt(tot_diff):
+                if not self._mcnemar_significant(n10, n01, z_crit=self.mcnemar_z):
                     best_idx = None
 
         # Asymmetric detector reset:
@@ -397,6 +410,7 @@ class CEPPoolClassifier:
             self.active_gene = reused.gene
             self.active_concept_id = reused.concept_id
             self._active_self_dist = reused.self_dist
+            self._active_from_shadow = False
             self.pool_reuses += 1
             for px, py in self._probe_buffer:
                 self.active_model.learn_one(px, py)
@@ -407,6 +421,7 @@ class CEPPoolClassifier:
             self.active_concept_id = self.next_concept_id
             self.next_concept_id += 1
             self._active_self_dist = RunningStat()
+            self._active_from_shadow = True
             for pe in self._shadow_err_seq:
                 self.detector.update(pe)
 
@@ -514,6 +529,7 @@ class CEPPoolClassifier:
                                 self.active_gene = reused.gene
                                 self.active_concept_id = reused.concept_id
                                 self._active_self_dist = reused.self_dist
+                                self._active_from_shadow = False
                                 self.proactive_switches += 1
                                 self.last_proactive_switch_t = t
                                 self.last_switch_t = t
@@ -613,6 +629,7 @@ class CEPPoolClassifier:
             self.active_gene = cand_entry.gene
             self.active_concept_id = cand_entry.concept_id
             self._active_self_dist = cand_entry.self_dist
+            self._active_from_shadow = False
             for vx, vy in self._verify_buffer:
                 self.active_model.learn_one(vx, vy)
                 self.active_gene.update(vx, vy)
@@ -629,6 +646,7 @@ class CEPPoolClassifier:
             self.active_gene = prev_entry.gene
             self.active_concept_id = prev_entry.concept_id
             self._active_self_dist = prev_entry.self_dist
+            self._active_from_shadow = False
             for vx, vy in self._verify_buffer:
                 self.active_model.learn_one(vx, vy)
                 self.active_gene.update(vx, vy)
@@ -644,6 +662,7 @@ class CEPPoolClassifier:
             self.active_concept_id = self.next_concept_id
             self.next_concept_id += 1
             self._active_self_dist = RunningStat()
+            self._active_from_shadow = True
             for pe in self._tent_shadow_err_seq:
                 self.detector.update(pe)
             self.verify_spawns += 1
@@ -663,8 +682,16 @@ class CEPPoolClassifier:
         self._tent_shadow_err_seq = []
 
     def _route_stale_label(self, emit_cid: int, x: dict[str, Any], y: Any) -> bool:
-        """Route a stale label strictly to its originating concept, or drop if evicted/transient."""
+        """Route a stale label strictly to its originating concept, or drop if evicted/transient/frozen."""
         if emit_cid < 0:
+            self.stale_labels_dropped += 1
+            return False
+        # During tentative verification, both h_prev and h_cand remain strictly frozen so
+        # pre-switch trap-transition labels [t_trap, t_sw) cannot contaminate h_prev.
+        if self._in_verify and (
+            (self._tent_prev_entry is not None and self._tent_prev_entry.concept_id == emit_cid)
+            or self.active_concept_id == emit_cid
+        ):
             self.stale_labels_dropped += 1
             return False
         if self._tent_prev_entry is not None and self._tent_prev_entry.concept_id == emit_cid:
@@ -683,7 +710,7 @@ class CEPPoolClassifier:
             self.active_gene.update(x, y)
             self.stale_labels_routed += 1
             return True
-        # Originating concept was evicted (or currently frozen candidate): drop safely, never misroute
+        # Originating concept was evicted (or currently frozen): drop safely, never misroute
         self.stale_labels_dropped += 1
         return False
 
@@ -730,21 +757,30 @@ class CEPPoolClassifier:
                 self._finalize_verify(t_now)
             return False
 
-        # Outside verification: if label was emitted before a supervised switch by a different concept,
-        # route stale label back to its originator instead of updating the wrong active model/detector.
-        if (
-            not self._in_probe
-            and emit_t < self.last_switch_t
-            and emit_cid != self.active_concept_id
-        ):
+        # Outside verification: if label was emitted before the latest supervised switch by a
+        # different concept (or transient shadow), route/drop instead of feeding active detector.
+        if not self._in_probe and emit_t < self.last_switch_t and emit_cid != self.active_concept_id:
             self._route_stale_label(emit_cid, x, y)
             return False
 
-        _, _, drifted = self.step(t_now, x, y, emit_pred=emit_pred)
+        # Post-switch label whose prediction provenance came from a different model during the
+        # in-flight verification/probe gap: still train active model on this post-switch sample,
+        # but do NOT feed a foreign model's e_emit into the active model's drift detector.
+        same_model = (emit_cid == self.active_concept_id) or (
+            emit_cid == -1 and self._active_from_shadow
+        )
+        _, _, drifted = self.step(
+            t_now, x, y, emit_pred=emit_pred, update_detector=same_model
+        )
         return drifted
 
     def step(
-        self, t: int, x: dict[str, Any], y: Any, emit_pred: Any = _UNSET
+        self,
+        t: int,
+        x: dict[str, Any],
+        y: Any,
+        emit_pred: Any = _UNSET,
+        update_detector: bool = True,
     ) -> tuple[Any, int, bool]:
         """Prequential predict -> evaluate -> learn step.
 
@@ -794,6 +830,9 @@ class CEPPoolClassifier:
 
         if self._cooldown_remaining > 0:
             self._cooldown_remaining -= 1
+            return y_pred, error, False
+
+        if not update_detector:
             return y_pred, error, False
 
         self.detector.update(error)

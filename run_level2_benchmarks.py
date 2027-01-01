@@ -85,6 +85,7 @@ def _consume_single_model_from_kafka(
     sgp_kwargs: dict[str, Any] | None = None,
     bootstrap: str = BOOTSTRAP,
     measure_e2e: bool = False,
+    track_memory: bool = False,
 ) -> dict[str, Any]:
     c = Consumer(
         {
@@ -117,7 +118,8 @@ def _consume_single_model_from_kafka(
     wall_start: float | None = None
     wall_end: float | None = None
 
-    tracemalloc.start()
+    if track_memory:
+        tracemalloc.start()
     idle_since = time.monotonic()
 
     try:
@@ -178,8 +180,11 @@ def _consume_single_model_from_kafka(
                 post_total += 1
                 post_correct += 1 - err
     finally:
-        _, peak_bytes = tracemalloc.get_traced_memory()
-        tracemalloc.stop()
+        if track_memory:
+            _, peak_bytes = tracemalloc.get_traced_memory()
+            tracemalloc.stop()
+        else:
+            peak_bytes = 0
         c.close()
 
     wall_sec = max(1e-6, (wall_end or time.perf_counter()) - (wall_start or time.perf_counter()))

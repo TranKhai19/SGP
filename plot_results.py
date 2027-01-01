@@ -71,28 +71,26 @@ def disp(name: str) -> str:
 
 
 def plot_pipeline_diagram(out_dir: Path) -> None:
-    """Draw the crisp 4-step closed-loop Kafka-River and SGP workflow diagram."""
-    fig, ax = plt.subplots(figsize=(7.6, 5.3))
-    ax.set_xlim(0, 10.6)
-    ax.set_ylim(0, 7.6)
+    """Draw the crisp 4-step closed-loop Kafka-River and SGP workflow diagram (print-legible)."""
+    fig, ax = plt.subplots(figsize=(7.0, 4.7))
+    ax.set_xlim(-0.1, 10.7)
+    ax.set_ylim(0.0, 7.6)
     ax.axis("off")
 
     cx = 5.3
-    # Subtle dotted center ring connecting the 4 stages
     ring = patches.Circle(
         (cx, 3.85),
-        radius=2.35,
+        radius=2.30,
         fill=False,
         edgecolor="#BCC6D4",
         linestyle=(0, (1.5, 3.0)),
-        linewidth=1.5,
+        linewidth=1.6,
         zorder=1,
     )
     ax.add_patch(ring)
 
-    # Center label
-    ax.text(cx, 4.10, "Closed-Loop", ha="center", va="center", fontsize=11.0, fontweight="bold", color="#2B3A4A")
-    ax.text(cx, 3.52, "Prequential\nStream", ha="center", va="center", fontsize=9.8, style="italic", color="#4A5A6A")
+    ax.text(cx, 4.12, "Closed-Loop", ha="center", va="center", fontsize=11.0, fontweight="bold", color="#2B3A4A")
+    ax.text(cx, 3.48, "Prequential\nStream", ha="center", va="center", fontsize=10.2, style="italic", color="#4A5A6A")
 
     def draw_box(x: float, y: float, w: float, h: float, title: str, subtitle: str, fc: str, ec: str, tc: str, sc: str) -> None:
         box = patches.FancyBboxPatch(
@@ -102,36 +100,27 @@ def plot_pipeline_diagram(out_dir: Path) -> None:
             boxstyle="round,pad=0.12,rounding_size=0.22",
             facecolor=fc,
             edgecolor=ec,
-            linewidth=1.8,
+            linewidth=2.0,
             zorder=3,
         )
         ax.add_patch(box)
-        ax.text(x + w / 2, y + h * 0.68, title, ha="center", va="center", fontsize=10.8, fontweight="bold", color=tc, zorder=4)
-        ax.text(x + w / 2, y + h * 0.28, subtitle, ha="center", va="center", fontsize=9.6, color=sc, zorder=4)
+        ax.text(x + w / 2, y + h * 0.68, title, ha="center", va="center", fontsize=11.8, fontweight="bold", color=tc, zorder=4)
+        ax.text(x + w / 2, y + h * 0.27, subtitle, ha="center", va="center", fontsize=10.4, color=sc, zorder=4)
 
-    # 1. Top: Kafka Ingestion
-    draw_box(2.75, 5.80, 5.10, 1.28, "1. Kafka Ingestion", r"Streams + bounded queue ($d \leq d_{\max}$)", "#F0F4F8", "#1B365D", "#102030", "#2B3A4A")
-    # 2. Right: Predict & Detect
-    draw_box(6.75, 2.95, 3.55, 1.68, "2. Predict & Detect", "Hoeffding Tree\n" + r"Detector + $\mathcal{O}(F)$ Genes", "#F7F8FA", "#2B3A4A", "#102030", "#2B3A4A")
-    # 3. Bottom: SGP Adaptation
-    draw_box(2.15, 0.35, 6.30, 1.28, "3. SGP Tentative Reactivation", r"Switch $\rightarrow$ Verify / Rollback + LRU", "#FDF2F3", "#9B1B30", "#7A0F22", "#5C1B24")
-    # 4. Left: Evaluate & Update
-    draw_box(0.30, 2.95, 3.55, 1.68, "4. Route & Evaluate", "Stale-Label Isolation\nPrec/Rec, Acc, RAM", "#F1F8F3", "#246A39", "#154724", "#1E522E")
+    draw_box(2.45, 5.82, 5.70, 1.38, "1. Kafka Ingestion", r"Streams + bounded queue ($d \leq d_{\max}$)", "#F0F4F8", "#1B365D", "#102030", "#2B3A4A")
+    draw_box(6.95, 2.90, 3.65, 1.80, "2. Predict & Detect", "Hoeffding Tree\n" + r"Detector + $\mathcal{O}(F)$ Genes", "#F7F8FA", "#2B3A4A", "#102030", "#2B3A4A")
+    draw_box(1.90, 0.28, 6.80, 1.38, "3. SGP Tentative Reactivation", r"Switch $\rightarrow$ Verify / Rollback + LRU", "#FDF2F3", "#9B1B30", "#7A0F22", "#5C1B24")
+    draw_box(0.00, 2.90, 3.65, 1.80, "4. Route & Evaluate", "Stale-Label Isolation\n" + r"$e_{\mathrm{emit}}$, Prec/Rec, RAM", "#F1F8F3", "#246A39", "#154724", "#1E522E")
 
-    # Curved arrows between boxes
-    arrow_kw = dict(arrowstyle="-|>,head_length=0.55,head_width=0.32", lw=1.9, zorder=2)
-    # 1 -> 2
-    ax.annotate("", xy=(8.85, 4.82), xytext=(8.02, 6.32), arrowprops=dict(connectionstyle="arc3,rad=-0.22", color="#1B365D", **arrow_kw))
-    ax.text(9.55, 5.80, r"$(x_t, y_{t-d})$", ha="center", va="center", fontsize=9.8, color="#1B365D")
-    # 2 -> 3
-    ax.annotate("", xy=(8.62, 1.15), xytext=(8.85, 2.75), arrowprops=dict(connectionstyle="arc3,rad=-0.18", color="#9B1B30", **arrow_kw))
-    ax.text(9.55, 1.95, "drift\nalarm", ha="center", va="center", fontsize=9.8, style="italic", color="#7A0F22")
-    # 3 -> 4
-    ax.annotate("", xy=(1.75, 2.75), xytext=(1.98, 1.15), arrowprops=dict(connectionstyle="arc3,rad=-0.18", color="#246A39", **arrow_kw))
-    ax.text(1.02, 1.95, "active\nmodel", ha="center", va="center", fontsize=9.8, style="italic", color="#154724")
-    # 4 -> 1
-    ax.annotate("", xy=(2.58, 6.32), xytext=(1.75, 4.82), arrowprops=dict(connectionstyle="arc3,rad=-0.22", color="#1B365D", **arrow_kw))
-    ax.text(1.08, 5.80, "next step\n" + r"$t + 1$", ha="center", va="center", fontsize=9.8, style="italic", color="#102030")
+    arrow_kw = dict(arrowstyle="-|>,head_length=0.60,head_width=0.35", lw=2.1, zorder=2)
+    ax.annotate("", xy=(8.95, 4.88), xytext=(8.28, 6.38), arrowprops=dict(connectionstyle="arc3,rad=-0.20", color="#1B365D", **arrow_kw))
+    ax.text(9.55, 5.88, r"$(x_t, y_{t-d})$", ha="center", va="center", fontsize=11.0, color="#1B365D")
+    ax.annotate("", xy=(8.85, 1.15), xytext=(8.95, 2.72), arrowprops=dict(connectionstyle="arc3,rad=-0.16", color="#9B1B30", **arrow_kw))
+    ax.text(9.72, 1.92, "drift\nalarm", ha="center", va="center", fontsize=11.0, style="italic", color="#7A0F22")
+    ax.annotate("", xy=(1.65, 2.72), xytext=(1.75, 1.15), arrowprops=dict(connectionstyle="arc3,rad=-0.16", color="#246A39", **arrow_kw))
+    ax.text(0.88, 1.92, "active\nmodel", ha="center", va="center", fontsize=11.0, style="italic", color="#154724")
+    ax.annotate("", xy=(2.32, 6.38), xytext=(1.65, 4.88), arrowprops=dict(connectionstyle="arc3,rad=-0.20", color="#1B365D", **arrow_kw))
+    ax.text(0.95, 5.88, "next step\n" + r"$t + 1$", ha="center", va="center", fontsize=11.0, style="italic", color="#102030")
 
     out_base = out_dir / "fig0_pipeline"
     fig.savefig(f"{out_base}.png", dpi=300, bbox_inches="tight", facecolor="white")
@@ -656,11 +645,11 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
         # Panel (a): RBF_Reocc Recurring Post-Drift Acc vs Delay d in {0, 50, 200, 500}
         rbf_methods = [
             ("Oracle", "Oracle", "#222222", ":", "D", 1.5),
-            ("SGP", "SGP (Verified)", "#C44E52", "-", "o", 2.2),
+            ("SGP", "SGP (Verified)", "#C44E52", "-", "o", 2.3),
             ("SGP-ADWIN", "SGP-ADWIN", "#1F4E78", "-", "^", 1.8),
-            ("SGP-NoProact", "SGP-NoProact", "#E07A5F", "--", "s", 1.4),
+            ("ECPF", "ECPF (2019)", "#55A868", "--", "s", 1.5),
+            ("RCD", "RCD (2013)", "#6A4C93", "-.", "P", 1.5),
             ("DDM", "DDM", "#DD8452", ":", "v", 1.4),
-            ("ErrorPool", "ErrorPool", "#4C72B0", "-.", "P", 1.3),
             ("CentroidPool", "CentroidPool", "#8C564B", ":", "x", 1.3),
         ]
         for key, lbl, col, ls, mk, lw in rbf_methods:
@@ -671,7 +660,7 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
                 sub["delay"],
                 sub["rec_post_acc"],
                 marker=mk,
-                markersize=4.5,
+                markersize=4.6,
                 ls=ls,
                 lw=lw,
                 label=lbl,
@@ -682,60 +671,57 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
         axes[0].set_ylabel("Recurring Post-Drift Acc", fontsize=9.2)
         axes[0].set_xticks([0, 50, 200, 500])
         axes[0].set_ylim(0.18, 0.94)
-        axes[0].legend(loc="lower left", frameon=True, facecolor="white", framealpha=0.88, edgecolor="none", fontsize=6.9, handlelength=1.4, labelspacing=0.25)
+        axes[0].legend(loc="lower left", frameon=True, facecolor="white", framealpha=0.90, edgecolor="none", fontsize=6.9, handlelength=1.4, labelspacing=0.22)
 
-        # Panel (b): RBF_Trap Reset-Blindness Escape (Trap[9k:10k] Acc at d=200 & d=500)
-        trap = df_adv[df_adv["dataset"] == "RBF_Trap"]
+        # Panel (b): Adversarial Traps (RBF_Trap Full, RBF_Trap_Partial, RBF_Trap d=500)
         trap_groups = [
-            ("d=200\nOverall", 200, "accuracy"),
-            ("d=200\nTrap[9k:10k]", 200, "trap_1000_acc"),
-            ("d=500\nOverall", 500, "accuracy"),
-            ("d=500\nTrap[9k:10k]", 500, "trap_1000_acc"),
+            ("Full Flip\n(d=200)", "RBF_Trap", 200, "trap_1000_acc"),
+            ("Partial Flip\n(d=200)", "RBF_Trap_Partial", 200, "trap_1000_acc"),
+            ("Full Flip\n(d=500)", "RBF_Trap", 500, "trap_1000_acc"),
+            ("Partial Flip\n(d=500)", "RBF_Trap_Partial", 500, "trap_1000_acc"),
         ]
         trap_bars = [
             ("DDM", "DDM", "#DD8452"),
+            ("RCD", "RCD (2013)", "#6A4C93"),
+            ("ECPF", "ECPF (2019)", "#55A868"),
             ("SGP-NoVerify", "SGP-NoVerify", "#999999"),
             ("SGP", "SGP (Verified)", "#C44E52"),
-            ("SGP-ADWIN-NoVerify", "SGP-ADW-NoVer", "#8DA0CB"),
-            ("SGP-ADWIN", "SGP-ADWIN", "#1F4E78"),
         ]
         xb = np.arange(len(trap_groups))
         wb = 0.16
         offs = (np.arange(len(trap_bars)) - (len(trap_bars) - 1) / 2.0) * wb
         for i, (mkey, mlbl, mcol) in enumerate(trap_bars):
-            vals = [float(trap[(trap["delay"] == dval) & (trap["method"] == mkey)][col].mean()) for _, dval, col in trap_groups]
+            vals = [
+                float(df_adv[(df_adv["dataset"] == dname) & (df_adv["delay"] == dval) & (df_adv["method"] == mkey)][col].mean())
+                for _, dname, dval, col in trap_groups
+            ]
             axes[1].bar(xb + offs[i], vals, width=wb, label=mlbl, color=mcol, edgecolor="white", lw=0.4)
         axes[1].set_xticks(xb)
         axes[1].set_xticklabels([g[0] for g in trap_groups], fontsize=8.0)
-        axes[1].set_ylabel("Accuracy", fontsize=9.2)
-        axes[1].set_ylim(0.0, 1.09)
-        axes[1].set_title("(b) RBF_Trap: Reset-Blindness Escape", fontsize=9.8)
-        axes[1].legend(loc="upper center", frameon=True, facecolor="white", framealpha=0.92, edgecolor="none", fontsize=6.5, ncol=2, columnspacing=0.7, handlelength=1.2, labelspacing=0.20)
+        axes[1].set_ylabel("Trap-Window Acc [9k, 10k)", fontsize=9.2)
+        axes[1].set_ylim(0.0, 0.92)
+        axes[1].set_title("(b) Adversarial Traps: Reset-Blindness Escape", fontsize=9.8)
+        axes[1].legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.92, edgecolor="none", fontsize=6.6, ncol=2, columnspacing=0.6, handlelength=1.2, labelspacing=0.20)
 
-        # Panel (c): Boundary & Non-Degradation Controls at d=200
+        # Panel (c): Boundary & Eviction Controls at d=200
         ctrl_ds = [
-            ("Sine_Reocc", "Sine_Reocc\n(Pure Real)"),
-            ("RBF_Virtual", "RBF_Virtual\n(Pure Virtual)"),
-            ("Agrawal_NonRec", "Agrawal_NonRec\n(Non-Recur)"),
-        ]
-        ctrl_methods = [
-            ("DDM", "DDM", "#DD8452"),
-            ("SGP", "SGP (Verified)", "#C44E52"),
-            ("SGP-NoProact", "SGP-NoProact", "#E07A5F"),
-            ("CentroidPool", "CentroidPool", "#8C564B"),
+            ("Sine_Reocc", "Sine\n(Pure Real)", "SGP"),
+            ("RBF_Virtual", "RBF_Virt\n(Virtual)", "SGP"),
+            ("Agrawal_NonRec", "Agrawal\n(NonRec)", "SGP"),
+            ("RBF_Trap_Evicted", "RBF_Evict\n(K=2)", "SGP-K2"),
         ]
         xc = np.arange(len(ctrl_ds))
-        wc = 0.19
-        offc = (np.arange(len(ctrl_methods)) - (len(ctrl_methods) - 1) / 2.0) * wc
-        for i, (mkey, mlbl, mcol) in enumerate(ctrl_methods):
-            vals = [float(df_adv[(df_adv["dataset"] == dkey) & (df_adv["delay"] == 200) & (df_adv["method"] == mkey)]["accuracy"].mean()) for dkey, _ in ctrl_ds]
-            axes[2].bar(xc + offc[i], vals, width=wc, label=mlbl, color=mcol, edgecolor="white", lw=0.4)
+        wc = 0.28
+        ddm_vals = [float(df_adv[(df_adv["dataset"] == dkey) & (df_adv["delay"] == 200) & (df_adv["method"] == "DDM")]["accuracy"].mean()) for dkey, _, _ in ctrl_ds]
+        sgp_vals = [float(df_adv[(df_adv["dataset"] == dkey) & (df_adv["delay"] == 200) & (df_adv["method"] == sm)]["accuracy"].mean()) for dkey, _, sm in ctrl_ds]
+        axes[2].bar(xc - wc / 2, ddm_vals, width=wc, label="DDM", color="#DD8452", edgecolor="white", lw=0.4)
+        axes[2].bar(xc + wc / 2, sgp_vals, width=wc, label="SGP (Verified)", color="#C44E52", edgecolor="white", lw=0.4)
         axes[2].set_xticks(xc)
-        axes[2].set_xticklabels([lbl for _, lbl in ctrl_ds], fontsize=8.0)
+        axes[2].set_xticklabels([lbl for _, lbl, _ in ctrl_ds], fontsize=8.0)
         axes[2].set_ylabel("Overall Accuracy (d=200)", fontsize=9.2)
-        axes[2].set_ylim(0.55, 1.02)
-        axes[2].set_title("(c) Boundary & Non-Degradation (d=200)", fontsize=9.8)
-        axes[2].legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.92, edgecolor="none", fontsize=6.8, ncol=1, handlelength=1.2, labelspacing=0.20)
+        axes[2].set_ylim(0.55, 0.98)
+        axes[2].set_title("(c) Boundary & Eviction Controls (d=200)", fontsize=9.8)
+        axes[2].legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.92, edgecolor="none", fontsize=7.2, ncol=1, handlelength=1.2)
 
         fig.tight_layout()
         out_base = out_dir / "fig5_delay_robustness"
@@ -746,89 +732,80 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
 
 
 def plot_real_world_summary(results_dir: Path, out_dir: Path) -> None:
-    """Plot clean 3-panel real-world figure including detector-agnostic SGP-DDM & SGP-ADWIN."""
-    real_path = results_dir / "real_summary.csv"
+    """Plot clean 3-panel real-world figure directly from don2_detector_agnostic.csv
+    including DDM+CD80 cooldown control, RCD, ECPF, SGP, and SGP-ADWIN."""
     d2_path = results_dir / "don2_detector_agnostic.csv"
-    if not real_path.exists():
-        print("[SKIP] No real_summary.csv found for real-world plot.")
+    if not d2_path.exists():
+        print("[SKIP] No don2_detector_agnostic.csv found for real-world plot.")
         return
 
-    df = pd.read_csv(real_path)
-    df["method_disp"] = df["method"].map(disp)
-    if d2_path.exists():
-        d2 = pd.read_csv(d2_path)
-        d2_adw = d2[(d2["delay"] == 0) & (d2["method"] == "SGP-ADWIN")].copy()
-        d2_adw = d2_adw.rename(columns={"false_alarms": "false"})
-        d2_adw["method_disp"] = "SGP-ADWIN"
-        df = pd.concat([df, d2_adw[["dataset", "method_disp", "M1", "false", "accuracy"]]], ignore_index=True)
+    d2 = pd.read_csv(d2_path)
+    d0 = d2[d2["delay"] == 0].copy()
 
-    methods = [m for m in ["ADWIN", "SGP-ADWIN", "DDM", "SGP", "PageHinkley"] if m in df["method_disp"].unique()]
     pal = {
+        "DDM": "#DD8452",
+        "DDM+CD80": "#F2B880",
+        "SGP": "#C44E52",
         "ADWIN": "#4C72B0",
         "SGP-ADWIN": "#1F4E78",
-        "DDM": "#DD8452",
-        "SGP": "#C44E52",
-        "PageHinkley": "#55A868",
+        "RCD": "#6A4C93",
+        "ECPF": "#55A868",
     }
 
-    fig, axes = plt.subplots(1, 3, figsize=(10.4, 3.05))
+    fig, axes = plt.subplots(1, 3, figsize=(10.6, 3.1))
     for ax in axes:
         _style_open_axes(ax)
 
-    ins_ds = [d for d in ["Ins_Abr_Bal", "Ins_Grad_Bal", "Ins_Reocc_Bal"] if d in df["dataset"].unique()]
-    ins_labels = [d.replace("_Bal", "") for d in ins_ds]
-    x = np.arange(len(ins_ds))
-    w = 0.16
-    offsets = (np.arange(len(methods)) - (len(methods) - 1) / 2.0) * w
+    # Panel (a): Ins_Reocc_Bal (d=200) Recurring Recovery (Rec500 & Rec1k) vs Published Pool Baselines
+    r200 = d2[(d2["dataset"] == "Ins_Reocc_Bal") & (d2["delay"] == 200)]
+    p1_methods = ["DDM", "DDM+CD80", "RCD", "ECPF", "SGP", "ADWIN", "SGP-ADWIN"]
+    x0 = np.arange(2)
+    w0 = 0.115
+    off0 = (np.arange(len(p1_methods)) - (len(p1_methods) - 1) / 2.0) * w0
+    for i, m in enumerate(p1_methods):
+        row = r200[r200["method"] == m].iloc[0]
+        vals = [float(row["rec_post_acc"]), float(row["rec_1000_acc"])]
+        axes[0].bar(x0 + off0[i], vals, width=w0, label=m, color=pal[m], edgecolor="white", lw=0.4)
+    axes[0].set_xticks(x0)
+    axes[0].set_xticklabels(["Rec500\n[53.4k:+500)", "Rec1000\n[53.4k:+1000)"], fontsize=8.4)
+    axes[0].set_ylabel("Recurring Post-Drift Acc")
+    axes[0].set_title(r"(a) Ins_Reocc ($d=200$): Recovery")
+    axes[0].set_ylim(0.0, 0.48)
 
-    # Panel (a): M1 on INSECTS
-    for i, m in enumerate(methods):
-        vals = [float(df[(df["dataset"] == d) & (df["method_disp"] == m)]["M1"].iloc[0]) for d in ins_ds]
-        axes[0].bar(x + offsets[i], vals, width=w, label=m, color=pal[m], edgecolor="white", lw=0.4)
-    axes[0].set_xticks(x)
-    axes[0].set_xticklabels(ins_labels)
-    axes[0].set_ylabel(r"$M_1$ Score")
-    axes[0].set_title(r"(a) INSECTS: $M_1$ Score")
-    axes[0].set_ylim(0, max(0.26, float(df["M1"].max()) * 1.18))
-
-    # Panel (b): Overall Accuracy on INSECTS (d=0) + Ins_Reocc (d=200 Verified Escape!)
-    d2_full = pd.read_csv(d2_path) if d2_path.exists() else pd.DataFrame()
+    # Panel (b): Overall Accuracy across INSECTS (d=0 & d=200)
     acc_groups = [
         ("Ins_Abr_Bal", 0, "Ins_Abr\n(d=0)"),
         ("Ins_Grad_Bal", 0, "Ins_Grad\n(d=0)"),
         ("Ins_Reocc_Bal", 0, "Ins_Reocc\n(d=0)"),
         ("Ins_Reocc_Bal", 200, "Ins_Reocc\n(d=200)"),
     ]
-    acc_methods = ["ADWIN", "SGP-ADWIN", "DDM", "SGP"]
+    acc_methods = ["DDM", "RCD", "ECPF", "SGP", "ADWIN", "SGP-ADWIN"]
     x1 = np.arange(len(acc_groups))
-    w1 = 0.19
+    w1 = 0.13
     off1 = (np.arange(len(acc_methods)) - (len(acc_methods) - 1) / 2.0) * w1
     for i, m in enumerate(acc_methods):
-        vals = []
-        for ds_g, d_g, _ in acc_groups:
-            if d_g == 0:
-                v = float(df[(df["dataset"] == ds_g) & (df["method_disp"] == m)]["accuracy"].iloc[0])
-            else:
-                v = float(d2_full[(d2_full["dataset"] == ds_g) & (d2_full["delay"] == d_g) & (d2_full["method"] == m)]["accuracy"].iloc[0])
-            vals.append(v)
-        axes[1].bar(x1 + off1[i], vals, width=w1, label=m, color=pal[m], edgecolor="white", lw=0.4)
+        vals = [float(d2[(d2["dataset"] == ds_g) & (d2["delay"] == d_g) & (d2["method"] == m)]["accuracy"].iloc[0]) for ds_g, d_g, _ in acc_groups]
+        axes[1].bar(x1 + off1[i], vals, width=w1, color=pal[m], edgecolor="white", lw=0.4)
     axes[1].set_xticks(x1)
     axes[1].set_xticklabels([g[2] for g in acc_groups], fontsize=8.0)
-    axes[1].set_ylabel("Prequential Accuracy")
+    axes[1].set_ylabel("Overall Accuracy")
     axes[1].set_title("(b) INSECTS Accuracy (d=0 & d=200)")
     axes[1].set_ylim(0.56, 0.70)
 
-    # Panel (c): False / Spurious Alarms across INSECTS + Elec2*
-    all_ds = [d for d in ["Ins_Abr_Bal", "Ins_Grad_Bal", "Ins_Reocc_Bal", "Elec2"] if d in df["dataset"].unique()]
-    all_labels = ["Elec2*" if d == "Elec2" else d.replace("_Bal", "") for d in all_ds]
+    # Panel (c): Alarm Stability with Cooldown Control (DDM vs DDM+CD80 vs SGP vs ADWIN vs SGP-ADWIN)
+    all_ds = ["Ins_Abr_Bal", "Ins_Grad_Bal", "Ins_Reocc_Bal", "Elec2"]
+    all_labels = ["Ins_Abr", "Ins_Grad", "Ins_Reocc", "Elec2*"]
+    fa_methods = ["DDM", "DDM+CD80", "SGP", "ADWIN", "SGP-ADWIN"]
     x2 = np.arange(len(all_ds))
-    for i, m in enumerate(methods):
-        vals = [int(df[(df["dataset"] == d) & (df["method_disp"] == m)]["false"].iloc[0]) for d in all_ds]
-        axes[2].bar(x2 + offsets[i], vals, width=w, label=m, color=pal[m], edgecolor="white", lw=0.4)
+    w2 = 0.155
+    off2 = (np.arange(len(fa_methods)) - (len(fa_methods) - 1) / 2.0) * w2
+    for i, m in enumerate(fa_methods):
+        vals = [int(d0[(d0["dataset"] == d) & (d0["method"] == m)]["false_alarms"].iloc[0]) for d in all_ds]
+        axes[2].bar(x2 + off2[i], vals, width=w2, color=pal[m], edgecolor="white", lw=0.4)
     axes[2].set_xticks(x2)
-    axes[2].set_xticklabels(all_labels)
+    axes[2].set_xticklabels(all_labels, fontsize=8.2)
     axes[2].set_ylabel("False / Spurious Alarms")
-    axes[2].set_title("(c) Real-World Alarm Stability")
+    axes[2].set_title("(c) Alarm Stability vs. CD80 Control")
     axes[2].set_ylim(bottom=0)
 
     handles, labels = axes[0].get_legend_handles_labels()
@@ -837,9 +814,10 @@ def plot_real_world_summary(results_dir: Path, out_dir: Path) -> None:
         labels,
         loc="upper center",
         bbox_to_anchor=(0.5, 1.05),
-        ncol=len(methods),
+        ncol=len(p1_methods),
         frameon=False,
-        fontsize=9.2,
+        fontsize=8.6,
+        columnspacing=1.0,
     )
     fig.tight_layout(rect=[0, 0, 1, 0.94])
     out_base = out_dir / "fig6_real_world"

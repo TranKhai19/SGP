@@ -111,6 +111,50 @@ def _iter_synthetic_stream(
                 concept = 2
             yield t, x, int(y), (t in drift_set), concept
         return
+    elif dataset == "RBF_Trap_Partial":
+        # Harder partial-flip P(X)-collision trap:
+        # 0..3k: C0 | 3k..6k: C1 | 6k..9k: C0 (true recur)
+        # 9k..12k: P1(X) recurs, ONLY classes 0 <-> 1 swapped (classes 2, 3 unchanged -> ~50% retained acc!)
+        s0 = iter(datasets.synth.RandomRBF(seed_model=seed * 10 + 1, seed_sample=seed + 100, n_classes=4, n_features=15, n_centroids=20))
+        s1 = iter(datasets.synth.RandomRBF(seed_model=seed * 10 + 2, seed_sample=seed + 200, n_classes=4, n_features=15, n_centroids=20))
+        sorted_dps = sorted(drift_points) if len(drift_points) >= 3 else [3000, 6000, 9000]
+        d1, d2, d3 = sorted_dps[0], sorted_dps[1], sorted_dps[2]
+        for t in range(1, total_samples + 1):
+            if t < d1:
+                x, y = next(s0)
+                concept = 0
+            elif t < d2:
+                x, y = next(s1)
+                concept = 1
+            elif t < d3:
+                x, y = next(s0)
+                concept = 0
+            else:
+                x, y = next(s1)
+                yi = int(y)
+                if yi == 0:
+                    yi = 1
+                elif yi == 1:
+                    yi = 0
+                y = yi
+                concept = 2
+            yield t, x, int(y), (t in drift_set), concept
+        return
+    elif dataset == "RBF_Trap_Evicted":
+        # Evicted-specialist trap: 4 distinct RBF concepts cycling 0 -> 1 -> 2 -> 3 -> 0
+        # Evaluated with K_max=2 so C0 is evicted before t=12000 when C0 recurs!
+        streams = [
+            iter(
+                datasets.synth.RandomRBF(
+                    seed_model=seed * 10 + c + 1,
+                    seed_sample=seed + c * 100,
+                    n_classes=4,
+                    n_features=15,
+                    n_centroids=20,
+                )
+            )
+            for c in range(4)
+        ]
     elif dataset == "RBF_Virtual":
         # Pure virtual drift: P(X) cycles across 3 15-D Gaussian clusters (0->1->2->0->1->2),
         # while the 4-class linear decision boundary P(Y|X) remains 100% invariant (concept=0).
@@ -275,6 +319,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "Agrawal_NonRec",
             "RBF_Reocc",
             "RBF_Trap",
+            "RBF_Trap_Partial",
+            "RBF_Trap_Evicted",
             "RBF_Virtual",
             "Ins_Abr_Bal",
             "Ins_Grad_Bal",

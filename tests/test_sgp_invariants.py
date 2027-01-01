@@ -87,21 +87,22 @@ class TestSGPInvariants(unittest.TestCase):
         sgp._tent_shadow_errors = 0
         sgp._tent_shadow_err_seq = []
 
-        # (a) Stale label from prev (cid=0, emit_t=90 < 100) -> routed ONLY to prev_entry
+        # (a) Stale label from frozen prev (cid=0, emit_t=90 < 100) during in_verify -> DROPPED so
+        # pre-switch trap-transition labels [t_trap, t_sw) cannot contaminate frozen h_prev!
         drifted = sgp.update_delayed_label(110, emit_t=90, x={"f0": 0.1}, y=0, emit_cid=0, emit_pred=0)
         self.assertFalse(drifted)
-        self.assertEqual(len(prev_entry.model.learned), 1)
+        self.assertEqual(len(prev_entry.model.learned), 0)
         self.assertEqual(len(cand_entry.model.learned), 0)
         self.assertEqual(sgp._verify_count, 0)
-        self.assertEqual(sgp.stale_labels_routed, 1)
-        self.assertEqual(sgp.stale_labels_dropped, 0)
+        self.assertEqual(sgp.stale_labels_routed, 0)
+        self.assertEqual(sgp.stale_labels_dropped, 1)
 
         # (b) Stale label from archived concept (cid=2, emit_t=85 < 100) -> routed ONLY to archived_entry
         drifted = sgp.update_delayed_label(111, emit_t=85, x={"f0": -5.0}, y=2, emit_cid=2, emit_pred=2)
         self.assertFalse(drifted)
         self.assertEqual(len(archived_entry.model.learned), 1)
         self.assertEqual(sgp._verify_count, 0)
-        self.assertEqual(sgp.stale_labels_routed, 2)
+        self.assertEqual(sgp.stale_labels_routed, 1)
 
         # (c) Stale label from EVICTED concept (cid=99, emit_t=50 < 100) -> DROPPED, NEVER enters verify!
         drifted = sgp.update_delayed_label(112, emit_t=50, x={"f0": 9.9}, y=1, emit_cid=99, emit_pred=1)
@@ -109,21 +110,29 @@ class TestSGPInvariants(unittest.TestCase):
         self.assertEqual(sgp._verify_count, 0)
         self.assertEqual(len(cand_entry.model.learned), 0)
         self.assertEqual(len(sgp._tent_shadow_model.learned), 0)
-        self.assertEqual(sgp.stale_labels_dropped, 1)
+        self.assertEqual(sgp.stale_labels_dropped, 2)
 
         # (d) Stale label emitted by transient shadow (cid=-1, emit_t=95 < 100) -> DROPPED safely
         sgp.update_delayed_label(113, emit_t=95, x={"f0": 1.0}, y=0, emit_cid=-1, emit_pred=0)
         self.assertEqual(sgp._verify_count, 0)
-        self.assertEqual(sgp.stale_labels_dropped, 2)
+        self.assertEqual(sgp.stale_labels_dropped, 3)
 
-        # (e) Supervised-switch stale label outside verification (emit_t < last_switch_t, emit_cid != active)
+        # (e) Post-verify arrival of a transient shadow label (emit_cid=-1) when active model is NOT from shadow:
+        # trains active model on post-switch sample without polluting active detector with shadow's e_emit!
         sgp._in_verify = False
+        sgp._active_from_shadow = False
+        spy_det_before = len(sgp.detector.errors)
+        sgp.update_delayed_label(150, emit_t=120, x={"f0": 1.0}, y=0, emit_cid=-1, emit_pred=1)
+        self.assertEqual(len(cand_entry.model.learned), 1)
+        self.assertEqual(len(sgp.detector.errors), spy_det_before)
+
+        # (f) Supervised-switch stale label outside verification (emit_t < last_switch_t, emit_cid != active)
         sgp.last_proactive_switch_t = -1
         sgp.last_switch_t = 200
         sgp.active_concept_id = 1
         sgp.update_delayed_label(210, emit_t=150, x={"f0": 9.9}, y=0, emit_cid=77, emit_pred=0)
-        self.assertEqual(len(cand_entry.model.learned), 0)
-        self.assertEqual(sgp.stale_labels_dropped, 3)
+        self.assertEqual(len(cand_entry.model.learned), 1)
+        self.assertEqual(sgp.stale_labels_dropped, 4)
 
     def test_invariant3_prediction_provenance_in_verify_and_probe(self) -> None:
         sgp = CEPPoolClassifier(model_factory=lambda: _ConstModel(1), detector_factory=_SpyDetector)
@@ -283,6 +292,14 @@ class TestSGPInvariants(unittest.TestCase):
         sgp2._finalize_probe(100)
         self.assertEqual(sgp2.pool_reuses, 1)
         self.assertEqual(sgp2.active_concept_id, 1)
+
+        # Exact small-sample binomial & Yates edge cases (Reviewer Major Issue C)
+        self.assertFalse(CEPPoolClassifier._mcnemar_significant(0, 0))
+        self.assertFalse(CEPPoolClassifier._mcnemar_significant(3, 0))  # p = 0.125 > 0.05
+        self.assertFalse(CEPPoolClassifier._mcnemar_significant(4, 0))  # p = 0.0625 > 0.05
+        self.assertTrue(CEPPoolClassifier._mcnemar_significant(5, 0))   # p = 0.03125 <= 0.05
+        self.assertTrue(CEPPoolClassifier._mcnemar_significant(15, 5))  # n=20 Yates pass
+        self.assertFalse(CEPPoolClassifier._mcnemar_significant(13, 7)) # n=20 Yates fail
 
 
 if __name__ == "__main__":
