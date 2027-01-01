@@ -116,7 +116,7 @@ Averaging $d_{W_2}$ over shared features gives $D_{\text{glob}}$; $D_{\text{loc}
 \subsection{Tentative Proactive Switching, Verification, and Provenance}
 When $\text{lag} = \text{arrived} - \text{labeled} \ge 30$, \texttt{SGP} updates an $O(F)$ EWMA window $G_{\text{win}}^{\text{glob}}$ ($\alpha_u = 0.02$, distinct from Welford genes) over $\mathbf{x}_t$ and scans every $S = 5$ arrivals (Algorithm~\ref{alg:sgp}). When stationary, $d_{\text{act}} = D_{\text{glob}}(G_{\text{win}}^{\text{glob}}, G_{\text{act}}^{\text{glob}})$ updates $(\mu_d, \sigma_d)$. If $\text{lag} \ge 30$, $d_{\text{act}} > \max(0.025, \mu_d + 3\sigma_d)$, and mature $i^* \in \mathcal{P} \setminus \mathcal{B}_{\text{blk}}$ satisfies $d_{i^*} \le 0.60\,d_{\text{act}}$ for $4$ checks ($20$ samples), \texttt{SGP} resets the streak (keeping $G_{\text{win}}^{\text{glob}}$ continuous) and runs a \textbf{Tentative Proactive Switch} at $t_{\text{sw}}$:
 \begin{enumerate}
-    \item \textbf{Frozen activation with provenance:} $i^*$ is popped before holding $h_{\text{prev}}$; both stay \emph{strictly frozen} while $h_{\text{sh}}$ and $\mathcal{B}_v$ ($|\mathcal{B}_v| \le W_v = 80$) initialize. Predictions follow Algorithm~\ref{alg:sgp} (lines 9--15), storing exact predicting ID ($-1$ for shadow) and $\hat{y}_t$ in $R_t = (t, \mathbf{x}_t, \hat{y}_t, c_t)$.
+    \item \textbf{Frozen activation with provenance:} $i^*$ is popped before holding $h_{\text{prev}}$; both stay \emph{strictly frozen} while $h_{\text{sh}}$ and $\mathcal{B}_v$ ($|\mathcal{B}_v| \le W_v = 80$) initialize. Predictions follow Algorithm~\ref{alg:sgp} (line~9), storing exact predicting ID ($-1$ for shadow) and $\hat{y}_t$ in $R_t = (t, \mathbf{x}_t, \hat{y}_t, c_t)$.
     \item \textbf{Stale-label isolation and $e_{\text{emit}}$:} Labels with $t_{\text{emit}} < t_{\text{sw}}$ (or arriving outside probing/verification with $t_{\text{emit}} < t_{\text{last\_sw}}, c_t \neq \text{id}_{\text{act}}$) route only to unfrozen $c_t \in \mathcal{P}$, else drop explicitly. Post-switch normal labels update $(h_{\text{act}}, G_{\text{act}})$ and feed historical $e_{\text{emit}} = \mathbb{I}(\hat{y}_t \neq y_t)$ to $\mathcal{D}$ only when provenance matches active.
     \item \textbf{Three-way verification:} After $W_v = 80$ post-switch labels ($t_{\text{emit}} \ge t_{\text{sw}}$), errors $(e_c, e_p, e_s)$ resolve to \emph{Confirm $h_{\text{cand}}$} ($e_c \le e_p \land e_c \le e_s$; reset $\mathcal{D}$, clear $\mathcal{B}_{\text{blk}}$, archive $h_{\text{prev}}$ if $N \ge N_{\min}$ else discard), \emph{Rollback to $h_{\text{prev}}$} ($e_p < e_c \land e_p \le \tau_{\text{safe}}\,e_s$; reset $\mathcal{D}$), or \emph{Reject \& Spawn $h_{\text{sh}}$} (warm-start $\mathcal{D}$ on $\mathcal{E}_{\text{sh}}$). Rollback/Spawn return frozen models uncorrupted and keep $\text{id}_{\text{cand}} \in \mathcal{B}_{\text{blk}}$ ($|\mathcal{B}_{\text{blk}}| \le K_{\max}$).
 \end{enumerate}
@@ -128,31 +128,25 @@ When $\text{lag} = \text{arrived} - \text{labeled} \ge 30$, \texttt{SGP} updates
 \begin{algorithmic}[1]
 \REQUIRE Arrival $(t, \mathbf{x}_t)$; delayed record $(t_{\text{emit}}, \mathbf{x}, y, \hat{y}, c_{\text{emit}})$
 \STATE \textbf{On arrival $(t, \mathbf{x}_t)$:} if $\text{lag} \ge 30$, update EWMA $G_{\text{win}}^{\text{glob}}(\mathbf{x}_t)$
-\IF{$\text{lag} \ge 30$ \textbf{and} $t \bmod 5 = 0$ \textbf{and not} \texttt{in\_probe} \textbf{and not} \texttt{in\_verify}}
-    \IF{$d_{\text{act}} > \max(0.025,\, \mu_d + 3\sigma_d)$ \textbf{and} $\exists i^* \notin \mathcal{B}_{\text{blk}}: d_{i^*} \le 0.60\,d_{\text{act}}$ ($4$ checks)}
+\IF{$\text{lag} \ge 30$ \textbf{and} $t \bmod 5 = 0$ \textbf{and not} (\texttt{in\_probe} \textbf{or} \texttt{in\_verify})}
+    \IF{$d_{\text{act}} > \max(0.025,\, \mu_d + 3\sigma_d)$ \textbf{and} $\exists i^* \notin \mathcal{B}_{\text{blk}}: d_{i^*} \le 0.60\,d_{\text{act}}$ ($4\times$)}
         \STATE Pop $h_{\text{cand}} \leftarrow \mathcal{P}[i^*]$; freeze $h_{\text{cand}}, h_{\text{prev}}$; reset streak; init $h_{\text{sh}}, \mathcal{B}_v \leftarrow \emptyset$; $t_{\text{sw}} \leftarrow t$; $\texttt{in\_verify} \leftarrow \text{True}$
     \ELSIF{$d_{\text{act}} \le \max(0.025,\, \mu_d + 3\sigma_d)$}
         \STATE Update Welford self-distance $(\mu_d, \sigma_d)$ with $d_{\text{act}}$
     \ENDIF
 \ENDIF
-\IF{\texttt{in\_verify}}
-    \STATE Predict $\hat{y}_t$ via $h_{\text{cand}}$ ($|\mathcal{B}_v|<15$) or min-error in $\{h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}}\}$; emit $c_t$
-\ELSIF{\texttt{in\_probe}}
-    \STATE Predict $\hat{y}_t$ via min-error in $\{h_{\text{sh}}\} \cup (\mathcal{P} \setminus \{\text{id}_{\text{excl}}\})$; emit $c_t$
-\ELSE
-    \STATE Predict $\hat{y}_t \leftarrow h_{\text{act}}(\mathbf{x}_t)$; emit $c_t \leftarrow \text{id}_{\text{act}}$
-\ENDIF
+\STATE \textbf{Predict $(\hat{y}_t, c_t)$:} if \texttt{in\_verify}, use $h_{\text{cand}}$ ($|\mathcal{B}_v|\!<\!15$) or min-error in $\{h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}}\}$; else if \texttt{in\_probe}, min-error in $\{h_{\text{sh}}\}\cup(\mathcal{P}\setminus\{\text{id}_{\text{excl}}\})$; else $(h_{\text{act}}(\mathbf{x}_t), \text{id}_{\text{act}})$
 \STATE \textbf{On delayed label $(t_{\text{emit}}, \mathbf{x}, y, \hat{y}, c_{\text{emit}})$:}
-\IF{$t_{\text{emit}} < t_{\text{sw}}$ \textbf{or} (\textbf{not} \texttt{in\_probe} \textbf{and not} \texttt{in\_verify} \textbf{and} $t_{\text{emit}} < t_{\text{last\_sw}}$ \textbf{and} $c_{\text{emit}} \neq \text{id}_{\text{act}}$)}
+\IF{$t_{\text{emit}} < t_{\text{sw}}$ \textbf{or} (\textbf{not} (\texttt{in\_probe} \textbf{or} \texttt{in\_verify}) \textbf{and} $t_{\text{emit}} < t_{\text{last\_sw}}$ \textbf{and} $c_{\text{emit}} \neq \text{id}_{\text{act}}$)}
     \STATE Route $(\mathbf{x}, y)$ to unfrozen $c_{\text{emit}} \in \mathcal{P}$, else $\text{dropped} \mathrel{+}= 1$; \textbf{return}
 \ENDIF
 \IF{\texttt{in\_verify}}
     \STATE Score $(h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}})$; learn $h_{\text{sh}}(\mathbf{x}, y)$; append to $\mathcal{B}_v$
     \IF{$|\mathcal{B}_v| = W_v$}
-        \STATE \textbf{Confirm} (reset $\mathcal{D}$, clear $\mathcal{B}_{\text{blk}}$, archive $h_{\text{prev}}$ if $N\!\ge\!N_{\min}$ else discard), \textbf{Rollback} (reset $\mathcal{D}$, keep $\text{id}_c\!\in\!\mathcal{B}_{\text{blk}}$), or \textbf{Spawn} $h_{\text{sh}}$ (warm-start $\mathcal{D}$ on $\mathcal{E}_{\text{sh}}$, keep $\text{id}_c\!\in\!\mathcal{B}_{\text{blk}}$); return frozen models uncorrupted; $\texttt{in\_verify} \leftarrow \text{False}$
+        \STATE \textbf{Confirm} (reset $\mathcal{D}$, clear $\mathcal{B}_{\text{blk}}$, archive $h_{\text{prev}}$ if $N\!\ge\!N_{\min}$ else discard), \textbf{Rollback} (reset $\mathcal{D}$, $\text{id}_c\!\in\!\mathcal{B}_{\text{blk}}$), or \textbf{Spawn} $h_{\text{sh}}$ (warm-start $\mathcal{D}$ on $\mathcal{E}_{\text{sh}}$, $\text{id}_c\!\in\!\mathcal{B}_{\text{blk}}$); return frozen models uncorrupted; $\texttt{in\_verify} \leftarrow \text{False}$
     \ENDIF
 \ELSIF{\texttt{in\_probe}}
-    \STATE Score pool \& $h_{\text{sh}}$; learn $h_{\text{sh}}(\mathbf{x}, y)$; at $W_p$ finalize via gene + exact/Yates McNemar gate
+    \STATE Score pool \& $h_{\text{sh}}$; learn $h_{\text{sh}}$; at $W_p$ finalize via gene + McNemar gate
 \ELSE
     \STATE Update $(h_{\text{act}}, G_{\text{act}})$; if provenance matches active, feed $e_{\text{emit}} = \mathbb{I}(\hat{y} \neq y)$ to $\mathcal{D}$
 \ENDIF
@@ -172,7 +166,7 @@ bounding tree count to $\le K_{\max} + 2$ (each capped by River's \texttt{max\_s
 \caption{Five-Seed Live Kafka Reactivation Reliability and Adversarial Trap Escape (Mean $\pm$ Std; Strictly One Method per Row; Deltas in Text Computed From Unrounded Means).}
 \label{tab:reactivation}
 \scriptsize
-\renewcommand{\arraystretch}{0.83}
+\renewcommand{\arraystretch}{0.80}
 \setlength{\tabcolsep}{2.4pt}
 \begin{tabular}{llccccccc}
 \toprule
@@ -215,14 +209,14 @@ Dataset ($d$) & Method & Acc $\uparrow$ & RecPost $\uparrow$ & DelayWin $\uparro
 \bottomrule
 \end{tabular}
 \begin{minipage}{0.96\textwidth}
-\vspace{2pt}\scriptsize
-$^\dagger$Post-verification confirmed precision and false confirms (tentative triggers $\rightarrow$ confirmed traps after \emph{Reject \& Spawn}: $5/5$ caught on Full Flip, $3/5$ on Partial Flip). $^*$Post-eviction window $[12\text{k}, 13\text{k})$. Additional $d=500$ traps: Full Flip Trap $[9\text{k}, 10\text{k})$ DDM $0.479\pm0.016$, ECPF $0.455\pm0.020$, \texttt{SGP} $0.387\pm0.068$ (Acc $\mathbf{0.757\pm0.026}$ vs.\ DDM $0.742\pm0.019$, $p=0.0267$; $2/2$ triggered traps caught), RCD $0.376\pm0.060$, \texttt{SGP-NoVerify} $0.219\pm0.192$; Partial Flip Trap $[9\text{k}, 10\text{k})$ DDM $0.477$, ECPF $0.447$, \texttt{SGP} $0.440\pm0.148$ (Acc $\mathbf{0.754}$ vs.\ DDM $0.742$), \texttt{SGP-NoVerify} $0.430$, RCD $0.422$. \texttt{RBF\_Reocc} $d=200$: ADWIN Acc $0.800$, DW $0.228$; \texttt{SGP-NoProact} Acc $0.807$, DW $0.249$.
+\vspace{1.5pt}\scriptsize
+$^\dagger$Confirmed precision/false confirms (\emph{Reject \& Spawn}: $5/5$ Full, $3/5$ Partial). $^*$Window $[12\text{k}, 13\text{k})$. $d=500$ Trap $[9\text{k}, 10\text{k})$: Full Flip DDM $0.479$, ECPF $0.455$, \texttt{SGP} $0.387$ (Acc $\mathbf{0.757}$ vs.\ DDM $0.742$, $p=0.0267$), RCD $0.376$, \texttt{NoVerify} $0.219$; Partial Flip DDM $0.477$, ECPF $0.447$, \texttt{SGP} $0.440$ (Acc $\mathbf{0.754}$), \texttt{NoVerify} $0.430$, RCD $0.422$. \texttt{RBF\_Reocc} $d=200$: ADWIN Acc $0.800$, DW $0.228$; \texttt{SGP-NoProact} $0.807$, DW $0.249$.
 \end{minipage}
 \end{table*}
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.63\textwidth]{fig5_delay_robustness}
+    \includegraphics[width=0.61\textwidth]{fig5_delay_robustness}
     \caption{Five-seed fixed-delay evaluation over live Apache Kafka (mean $\pm$ std): (a) \texttt{RBF\_Reocc} recurring post-drift accuracy across $d \in \{0, 50, 200, 500\}$ against Oracle, RCD (2013), and ECPF (2019); (b) adversarial trap recovery on \texttt{RBF\_Trap} (Full Flip) and \texttt{RBF\_Trap\_Partial} (2/4 classes swapped); (c) boundary controls (\texttt{Sine}, \texttt{RBF\_Virt}, \texttt{Agrawal}) and evicted-specialist control (\texttt{RBF\_Evict}, $K_{\max}=2$, \texttt{SGP-K2}) at $d = 200$.}
     \label{fig:delay}
 \end{figure*}
@@ -261,7 +255,7 @@ Five mechanism ablations isolate each component: (1) \textbf{Stale-label isolati
 \caption{Real-World \texttt{INSECTS} and \texttt{Elec2*} Streams Over Live Kafka (Deterministic Single-Pass; Strictly One Method per Row).}
 \label{tab:nonrec_real}
 \scriptsize
-\renewcommand{\arraystretch}{0.83}
+\renewcommand{\arraystretch}{0.80}
 \setlength{\tabcolsep}{2.5pt}
 \begin{tabular}{llcccccccc}
 \toprule
@@ -307,14 +301,14 @@ Dataset ($d$) & Method & $M_1 \uparrow$ & FA $\downarrow$ & Acc $\uparrow$ & Pos
 \bottomrule
 \end{tabular}
 \begin{minipage}{0.96\textwidth}
-\vspace{2pt}\scriptsize
-$^*$Labeled seasonal stream (no ground-truth drift timestamps). Omitted $d=0$ rows: ECPF on \texttt{Ins\_Abr\_Bal} ($M_1=0.214$, FA $8$, Acc $0.601$, Post $0.455$, $5.9\;\mu$s/s); RCD on \texttt{Ins\_Grad\_Bal} ($M_1=0.110$, FA $8$, Acc $0.653$); ADWIN (\texttt{Ins\_Reocc} FA $35$, Acc $0.662$; \texttt{Ins\_Grad} FA $17$, Acc $0.633$; \texttt{Elec2} FA $56$, Acc $0.830$); \texttt{ADWIN+CD80} (\texttt{Ins\_Grad} FA $20$, \texttt{Elec2} FA $50$); \texttt{DDM+CD80} (\texttt{Ins\_Abr} FA $8$, $M_1=0.169$); RCD/ECPF (\texttt{Elec2} FA $74$/$107$, Acc $0.836$/$0.838$). \texttt{Ins\_Reocc} $d=200$: \texttt{SGP-NoProact} FA $43$, Acc $0.617$, Rec500/1k $0.160/0.333$ (matching ECPF's delayed supervised trigger). Full $\text{TDR}/\text{FAR}/\text{MTD}_{\text{norm}}$ logs are in the repo.
+\vspace{1.5pt}\scriptsize
+$^*$No ground-truth drift timestamps. Omitted $d=0$: ECPF \texttt{Ins\_Abr} ($M_1=0.214$, FA $8$, Acc $0.601$); RCD \texttt{Ins\_Grad} ($M_1=0.110$, FA $8$, Acc $0.653$); ADWIN (\texttt{Ins\_Reocc} FA $35$, Acc $0.662$; \texttt{Ins\_Grad} FA $17$, $0.633$; \texttt{Elec2} FA $56$, $0.830$); \texttt{ADWIN+CD80} (\texttt{Ins\_Grad} FA $20$; \texttt{Elec2} $50$); \texttt{DDM+CD80} (\texttt{Ins\_Abr} FA $8$); RCD/ECPF (\texttt{Elec2} FA $74$/$107$). \texttt{Ins\_Reocc} $d=200$: \texttt{SGP-NoProact} FA $43$, Acc $0.617$, Rec500/1k $0.160/0.333$. Full $\text{TDR}/\text{FAR}/\text{MTD}_{\text{norm}}$ logs are in the repo.
 \end{minipage}
 \end{table*}
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.63\textwidth]{fig6_real_world}
+    \includegraphics[width=0.61\textwidth]{fig6_real_world}
     \caption{Real-world validation across all eight methods on \texttt{INSECTS} and \texttt{Elec2*} (no ground-truth drift timestamps): (a) \texttt{Ins\_Reocc} ($d=200$) recurring recovery at $t=53{,}364$ (\texttt{Rec500}/\texttt{Rec1000}); (b) overall accuracy across \texttt{INSECTS} ($d=0, 200$); (c) alarm stability at $d=0$ including both cooldown controls (\texttt{DDM+CD80}, \texttt{ADWIN+CD80}), RCD, and ECPF.}
     \label{fig:real_world}
 \end{figure*}
@@ -326,7 +320,7 @@ At $d = 0$, the \textbf{cooldown controls} show that a blind $80$-sample window 
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.59\textwidth]{fig7_level2_analysis}
+    \includegraphics[width=0.56\textwidth]{fig7_level2_analysis}
     \caption{Deployment cost and sensitivity: (a) post-drift accuracy vs.\ compute latency on \texttt{Sine\_Reocc} against reset baselines and \texttt{ARF-10}; (b)--(c) $M_1$ sensitivity to $\theta_g$ and $W_p$ on \texttt{Sine\_Reocc} (left axis) and \texttt{Ins\_Reocc\_Bal} (right axis).}
     \label{fig:pareto_sens}
 \end{figure*}
