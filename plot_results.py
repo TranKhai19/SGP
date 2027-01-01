@@ -118,9 +118,23 @@ def plot_pipeline_diagram(out_dir: Path) -> None:
     ax.annotate("", xy=(9.22, 1.15), xytext=(9.65, 2.66), arrowprops=dict(connectionstyle="arc3,rad=-0.16", color="#9B1B30", **arrow_kw))
     ax.text(10.82, 1.88, r"$P(X)$ shift /" + "\ndrift alarm", ha="center", va="center", fontsize=9.0, style="italic", color="#7A0F22")
     ax.annotate("", xy=(0.95, 2.66), xytext=(1.38, 1.15), arrowprops=dict(connectionstyle="arc3,rad=-0.16", color="#246A39", **arrow_kw))
-    ax.text(-0.22, 1.88, "active model\n" + r"$+ y_{t-d}$", ha="center", va="center", fontsize=9.0, style="italic", color="#154724")
+    ax.text(-0.28, 1.88, "active\nmodel", ha="center", va="center", fontsize=9.0, style="italic", color="#154724")
+    # Direct delayed-label feed from Kafka queue (1) to Isolate & Update (4)
+    ax.annotate("", xy=(1.82, 4.92), xytext=(2.60, 5.64), arrowprops=dict(connectionstyle="arc3,rad=0.14", color="#246A39", linestyle=(0, (3.2, 2.0)), **arrow_kw))
+    ax.text(
+        3.48,
+        5.22,
+        r"delayed $y_{t-d}$",
+        ha="center",
+        va="center",
+        fontsize=8.6,
+        style="italic",
+        color="#154724",
+        bbox=dict(facecolor="white", edgecolor="none", pad=1.2),
+        zorder=4,
+    )
     ax.annotate("", xy=(1.88, 6.38), xytext=(0.95, 4.92), arrowprops=dict(connectionstyle="arc3,rad=-0.20", color="#1B365D", **arrow_kw))
-    ax.text(-0.05, 5.95, "next step\n" + r"$t + 1$", ha="center", va="center", fontsize=9.2, style="italic", color="#102030")
+    ax.text(-0.08, 5.95, "next step\n" + r"$t + 1$", ha="center", va="center", fontsize=9.2, style="italic", color="#102030")
 
     out_base = out_dir / "fig0_pipeline"
     fig.savefig(f"{out_base}.png", dpi=300, bbox_inches="tight", facecolor="white")
