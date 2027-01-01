@@ -81,7 +81,7 @@ We test one thesis: \emph{without historical sample replay across drift boundari
 
 \begin{figure}[!t]
     \centering
-    \includegraphics[width=0.92\columnwidth]{fig0_pipeline}
+    \includegraphics[width=0.86\columnwidth]{fig0_pipeline}
     \caption{Closed-loop Kafka--River and \texttt{SGP} workflow ($d \le d_{\max}$), separating unlabeled $P(X)$ monitoring at arrival from delayed-label isolation ($y_{t-d}$) and $e_{\text{emit}}$ updates.}
     \label{fig:pipeline}
 \end{figure}
@@ -112,54 +112,6 @@ Averaging $d_{W_2}$ over shared features gives $D_{\text{glob}}$; $D_{\text{loc}
 
 \subsection{Supervised Safety-Gated Retrieval and Asymmetric Reset}
 \texttt{SGP} wraps any binary detector $\mathcal{D}$ (DDM/ADWIN) with active $(h_{\text{act}}, G_{\text{act}}, \text{id}_{\text{act}})$ and pool $\mathcal{P}$ ($|\mathcal{P}| \le K_{\max}$, LRU eviction). On a supervised alarm, $(h_{\text{act}}, G_{\text{act}})$ is archived if it saw $N_{\min} = 300$ labels (storing Welford self-distance $(\mu_d, \sigma_d)$ inside \texttt{PoolEntry} so LRU frees all metadata). \texttt{SGP} probes $W_p = 80$ labels with shadow $h_{\text{sh}}$ and $G_{\text{probe}}$ (excluding $\text{id}_{\text{excl}}$): Stage~1 picks the closest $i^* \in \mathcal{P} \setminus \{\text{id}_{\text{excl}}\}$ with $D(G_{\text{probe}}, G_{i^*}) \le \theta_g = 0.15$; Stage~2 requires $\text{err}(h_{i^*}) \le \tau_{\text{safe}}\,\text{err}(h_{\text{sh}})$ ($\tau_{\text{safe}} = 0.95$) and a one-sided paired McNemar/sign test ($\alpha = 0.05$) over discordant pairs $(n_{10}, n_{01})$: exact binomial $\sum_{k=n_{10}}^{n}\binom{n}{k}2^{-n} \le 0.05$ for $n = n_{10} + n_{01} < 20$ (rejecting $0\text{ vs }0$, $3\text{ vs }0$ [$p=0.125$], $4\text{ vs }0$ [$p=0.0625$]), and Yates-corrected $n_{10} - n_{01} - 1 \ge 1.64\sqrt{n}$ for $n \ge 20$. On spawn, $\mathcal{D}$ resets and replays $\mathcal{E}_{\text{sh}}$; on reuse, $\mathcal{D}$ resets cleanly to prevent $p_{\min} \approx 0$ cascades.
-
-\subsection{Tentative Proactive Switching, Verification, and Provenance}
-When $\text{lag} = \text{arrived} - \text{labeled} \ge 30$, \texttt{SGP} updates an $O(F)$ EWMA window $G_{\text{win}}^{\text{glob}}$ ($\alpha_u = 0.02$, distinct from Welford genes) over $\mathbf{x}_t$ and scans every $S = 5$ arrivals (Algorithm~\ref{alg:sgp}). When stationary, $d_{\text{act}} = D_{\text{glob}}(G_{\text{win}}^{\text{glob}}, G_{\text{act}}^{\text{glob}})$ updates $(\mu_d, \sigma_d)$. If $\text{lag} \ge 30$, $d_{\text{act}} > \max(0.025, \mu_d + 3\sigma_d)$, and mature $i^* \in \mathcal{P} \setminus \mathcal{B}_{\text{blk}}$ satisfies $d_{i^*} \le 0.60\,d_{\text{act}}$ for $4$ checks ($20$ samples), \texttt{SGP} resets the streak (keeping $G_{\text{win}}^{\text{glob}}$ continuous) and runs a \textbf{Tentative Proactive Switch} at $t_{\text{sw}}$:
-\begin{enumerate}
-    \item \textbf{Frozen activation with provenance:} $i^*$ is popped before holding $h_{\text{prev}}$; both stay \emph{strictly frozen} while $h_{\text{sh}}$ and $\mathcal{B}_v$ ($|\mathcal{B}_v| \le W_v = 80$) initialize. Predictions follow Algorithm~\ref{alg:sgp} (line~9), storing exact predicting ID ($-1$ for shadow) and $\hat{y}_t$ in $R_t = (t, \mathbf{x}_t, \hat{y}_t, c_t)$.
-    \item \textbf{Stale-label isolation and $e_{\text{emit}}$:} Labels with $t_{\text{emit}} < t_{\text{sw}}$ (or arriving outside probing/verification with $t_{\text{emit}} < t_{\text{last\_sw}}, c_t \neq \text{id}_{\text{act}}$) route only to unfrozen $c_t \in \mathcal{P}$, else drop explicitly. Post-switch normal labels update $(h_{\text{act}}, G_{\text{act}})$ and feed historical $e_{\text{emit}} = \mathbb{I}(\hat{y}_t \neq y_t)$ to $\mathcal{D}$ only when provenance matches active.
-    \item \textbf{Three-way verification:} After $W_v = 80$ post-switch labels ($t_{\text{emit}} \ge t_{\text{sw}}$), errors $(e_c, e_p, e_s)$ resolve to \emph{Confirm $h_{\text{cand}}$} ($e_c \le e_p \land e_c \le e_s$; reset $\mathcal{D}$, clear $\mathcal{B}_{\text{blk}}$, archive $h_{\text{prev}}$ if $N \ge N_{\min}$ else discard), \emph{Rollback to $h_{\text{prev}}$} ($e_p < e_c \land e_p \le \tau_{\text{safe}}\,e_s$; reset $\mathcal{D}$), or \emph{Reject \& Spawn $h_{\text{sh}}$} (warm-start $\mathcal{D}$ on $\mathcal{E}_{\text{sh}}$). Rollback/Spawn return frozen models uncorrupted and keep $\text{id}_{\text{cand}} \in \mathcal{B}_{\text{blk}}$ ($|\mathcal{B}_{\text{blk}}| \le K_{\max}$).
-\end{enumerate}
-
-\begin{algorithm}[!t]
-\caption{\texttt{SGP} Tentative Proactive Switch \& Verification}
-\label{alg:sgp}
-\footnotesize
-\begin{algorithmic}[1]
-\REQUIRE Arrival $(t, \mathbf{x}_t)$; delayed record $(t_{\text{emit}}, \mathbf{x}, y, \hat{y}, c_{\text{emit}})$
-\STATE \textbf{On arrival $(t, \mathbf{x}_t)$:} if $\text{lag} \ge 30$, update EWMA $G_{\text{win}}^{\text{glob}}(\mathbf{x}_t)$
-\IF{$\text{lag} \ge 30$ \textbf{and} $t \bmod 5 = 0$ \textbf{and not} (\texttt{in\_probe} \textbf{or} \texttt{in\_verify})}
-    \IF{$d_{\text{act}} > \max(0.025,\, \mu_d + 3\sigma_d)$ \textbf{and} $\exists i^* \notin \mathcal{B}_{\text{blk}}: d_{i^*} \le 0.60\,d_{\text{act}}$ ($4\times$)}
-        \STATE Pop $h_{\text{cand}} \leftarrow \mathcal{P}[i^*]$; freeze $h_{\text{cand}}, h_{\text{prev}}$; reset streak; init $h_{\text{sh}}, \mathcal{B}_v \leftarrow \emptyset$; $t_{\text{sw}} \leftarrow t$; $\texttt{in\_verify} \leftarrow \text{True}$
-    \ELSIF{$d_{\text{act}} \le \max(0.025,\, \mu_d + 3\sigma_d)$}
-        \STATE Update Welford self-distance $(\mu_d, \sigma_d)$ with $d_{\text{act}}$
-    \ENDIF
-\ENDIF
-\STATE \textbf{Predict $(\hat{y}_t, c_t)$:} if \texttt{in\_verify}, use $h_{\text{cand}}$ ($|\mathcal{B}_v|\!<\!15$) or min-error in $\{h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}}\}$; else if \texttt{in\_probe}, min-error in $\{h_{\text{sh}}\}\cup(\mathcal{P}\setminus\{\text{id}_{\text{excl}}\})$; else $(h_{\text{act}}(\mathbf{x}_t), \text{id}_{\text{act}})$
-\STATE \textbf{On delayed label $(t_{\text{emit}}, \mathbf{x}, y, \hat{y}, c_{\text{emit}})$:}
-\IF{$t_{\text{emit}} < t_{\text{sw}}$ \textbf{or} (\textbf{not} (\texttt{in\_probe} \textbf{or} \texttt{in\_verify}) \textbf{and} $t_{\text{emit}} < t_{\text{last\_sw}}$ \textbf{and} $c_{\text{emit}} \neq \text{id}_{\text{act}}$)}
-    \STATE Route $(\mathbf{x}, y)$ to unfrozen $c_{\text{emit}} \in \mathcal{P}$, else $\text{dropped} \mathrel{+}= 1$; \textbf{return}
-\ENDIF
-\IF{\texttt{in\_verify}}
-    \STATE Score $(h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}})$; learn $h_{\text{sh}}(\mathbf{x}, y)$; append to $\mathcal{B}_v$
-    \IF{$|\mathcal{B}_v| = W_v$}
-        \STATE \textbf{Confirm} (reset $\mathcal{D}$, clear $\mathcal{B}_{\text{blk}}$, archive $h_{\text{prev}}$ if $N\!\ge\!N_{\min}$ else discard), \textbf{Rollback} (reset $\mathcal{D}$, $\text{id}_c\!\in\!\mathcal{B}_{\text{blk}}$), or \textbf{Spawn} $h_{\text{sh}}$ (warm-start $\mathcal{D}$ on $\mathcal{E}_{\text{sh}}$, $\text{id}_c\!\in\!\mathcal{B}_{\text{blk}}$); return frozen models uncorrupted; $\texttt{in\_verify} \leftarrow \text{False}$
-    \ENDIF
-\ELSIF{\texttt{in\_probe}}
-    \STATE Score pool \& $h_{\text{sh}}$; learn $h_{\text{sh}}$; at $W_p$ finalize via gene + McNemar gate
-\ELSE
-    \STATE Update $(h_{\text{act}}, G_{\text{act}})$; if provenance matches active, feed $e_{\text{emit}} = \mathbb{I}(\hat{y} \neq y)$ to $\mathcal{D}$
-\ENDIF
-\end{algorithmic}
-\end{algorithm}
-
-\subsection{Time and Bounded Algorithm Memory Analysis}
-Per normal sample, \texttt{SGP} costs $O(T_{\text{tree}} + F)$ where $T_{\text{tree}}$ is Hoeffding-tree update time; strided EWMA monitoring ($S = 5$) adds $O(F + K_{\max} F / S)$ amortized under delay; probe retrieval costs $O(K_{\max} C F)$ per alarm. Separating algorithm state from streaming evaluation logs ($M_{\text{evaluation}}$), algorithm memory is:
-\begin{equation}
-    M_{\text{algorithm}} = M_{\text{pool}} + M_{\text{gene}} + M_{\text{probe/verify}} + M_{\text{pending}} + M_{\text{meta}},
-    \label{eq:mem}
-\end{equation}
-bounding tree count to $\le K_{\max} + 2$ (each capped by River's \texttt{max\_size}, default $100$\,MiB; configurable down to $1.0$\,MiB for $T \to \infty$), transient buffers $\le 80$, pending queue $\le d_{\max}$, per-concept $(\mu_d, \sigma_d)$ freed on LRU eviction, $|\mathcal{B}_{\text{blk}}| \le K_{\max}$, and bounded alarm ring buffer (\texttt{max\_alarm\_history}).
 
 \begin{table*}[!t]
 \centering
@@ -214,9 +166,57 @@ $^\dagger$Confirmed precision/false confirms (\emph{Reject \& Spawn}: $5/5$ Full
 \end{minipage}
 \end{table*}
 
+\subsection{Tentative Proactive Switching, Verification, and Provenance}
+When $\text{lag} = \text{arrived} - \text{labeled} \ge 30$, \texttt{SGP} updates an $O(F)$ EWMA window $G_{\text{win}}^{\text{glob}}$ ($\alpha_u = 0.02$, distinct from Welford genes) over $\mathbf{x}_t$ and scans every $S = 5$ arrivals (Algorithm~\ref{alg:sgp}). When stationary, $d_{\text{act}} = D_{\text{glob}}(G_{\text{win}}^{\text{glob}}, G_{\text{act}}^{\text{glob}})$ updates $(\mu_d, \sigma_d)$. If $\text{lag} \ge 30$, $d_{\text{act}} > \max(0.025, \mu_d + 3\sigma_d)$, and mature $i^* \in \mathcal{P} \setminus \mathcal{B}_{\text{blk}}$ satisfies $d_{i^*} \le 0.60\,d_{\text{act}}$ for $4$ checks ($20$ samples), \texttt{SGP} resets the streak (keeping $G_{\text{win}}^{\text{glob}}$ continuous) and runs a \textbf{Tentative Proactive Switch} at $t_{\text{sw}}$:
+\begin{enumerate}
+    \item \textbf{Frozen activation with provenance:} $i^*$ is popped before holding $h_{\text{prev}}$; both stay \emph{strictly frozen} while $h_{\text{sh}}$ and $\mathcal{B}_v$ ($|\mathcal{B}_v| \le W_v = 80$) initialize. Predictions follow Algorithm~\ref{alg:sgp} (line~9), storing exact predicting ID ($-1$ for shadow) and $\hat{y}_t$ in $R_t = (t, \mathbf{x}_t, \hat{y}_t, c_t)$.
+    \item \textbf{Stale-label isolation and $e_{\text{emit}}$:} Labels with $t_{\text{emit}} < t_{\text{sw}}$ (or arriving outside probing/verification with $t_{\text{emit}} < t_{\text{last\_sw}}, c_t \neq \text{id}_{\text{act}}$) route only to unfrozen $c_t \in \mathcal{P}$, else drop explicitly. Post-switch normal labels update $(h_{\text{act}}, G_{\text{act}})$ and feed historical $e_{\text{emit}} = \mathbb{I}(\hat{y}_t \neq y_t)$ to $\mathcal{D}$ only when provenance matches active.
+    \item \textbf{Three-way verification:} After $W_v = 80$ post-switch labels ($t_{\text{emit}} \ge t_{\text{sw}}$), errors $(e_c, e_p, e_s)$ resolve to \emph{Confirm $h_{\text{cand}}$} ($e_c \le e_p \land e_c \le e_s$; reset $\mathcal{D}$, clear $\mathcal{B}_{\text{blk}}$, archive $h_{\text{prev}}$ if $N \ge N_{\min}$ else discard), \emph{Rollback to $h_{\text{prev}}$} ($e_p < e_c \land e_p \le \tau_{\text{safe}}\,e_s$; reset $\mathcal{D}$), or \emph{Reject \& Spawn $h_{\text{sh}}$} (warm-start $\mathcal{D}$ on $\mathcal{E}_{\text{sh}}$). Rollback/Spawn return frozen models uncorrupted and keep $\text{id}_{\text{cand}} \in \mathcal{B}_{\text{blk}}$ ($|\mathcal{B}_{\text{blk}}| \le K_{\max}$).
+\end{enumerate}
+
+\begin{algorithm}[!t]
+\caption{\texttt{SGP} Tentative Proactive Switch \& Verification}
+\label{alg:sgp}
+\footnotesize
+\begin{algorithmic}[1]
+\REQUIRE Arrival $(t, \mathbf{x}_t)$; delayed record $(t_{\text{emit}}, \mathbf{x}, y, \hat{y}, c_{\text{emit}})$
+\STATE \textbf{On arrival $(t, \mathbf{x}_t)$:} if $\text{lag} \ge 30$, update EWMA $G_{\text{win}}^{\text{glob}}(\mathbf{x}_t)$
+\IF{$\text{lag} \ge 30$ \textbf{and} $t \bmod 5 = 0$ \textbf{and not} (\texttt{in\_probe} \textbf{or} \texttt{in\_verify})}
+    \IF{$d_{\text{act}} > \max(0.025,\, \mu_d + 3\sigma_d)$ \textbf{and} $\exists i^* \notin \mathcal{B}_{\text{blk}}: d_{i^*} \le 0.60\,d_{\text{act}}$ ($4\times$)}
+        \STATE Pop $h_{\text{cand}} \leftarrow \mathcal{P}[i^*]$; freeze $h_{\text{cand}}, h_{\text{prev}}$; reset streak; init $h_{\text{sh}}, \mathcal{B}_v \leftarrow \emptyset$; $t_{\text{sw}} \leftarrow t$; $\texttt{in\_verify} \leftarrow \text{True}$
+    \ELSIF{$d_{\text{act}} \le \max(0.025,\, \mu_d + 3\sigma_d)$}
+        \STATE Update Welford self-distance $(\mu_d, \sigma_d)$ with $d_{\text{act}}$
+    \ENDIF
+\ENDIF
+\STATE \textbf{Predict $(\hat{y}_t, c_t)$:} if \texttt{in\_verify}, use $h_{\text{cand}}$ ($|\mathcal{B}_v|\!<\!15$) or min-error in $\{h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}}\}$; else if \texttt{in\_probe}, min-error in $\{h_{\text{sh}}\}\cup(\mathcal{P}\setminus\{\text{id}_{\text{excl}}\})$; else $(h_{\text{act}}(\mathbf{x}_t), \text{id}_{\text{act}})$
+\STATE \textbf{On delayed label $(t_{\text{emit}}, \mathbf{x}, y, \hat{y}, c_{\text{emit}})$:}
+\IF{$t_{\text{emit}} < t_{\text{sw}}$ \textbf{or} (\textbf{not} (\texttt{in\_probe} \textbf{or} \texttt{in\_verify}) \textbf{and} $t_{\text{emit}} < t_{\text{last\_sw}}$ \textbf{and} $c_{\text{emit}} \neq \text{id}_{\text{act}}$)}
+    \STATE Route $(\mathbf{x}, y)$ to unfrozen $c_{\text{emit}} \in \mathcal{P}$, else $\text{dropped} \mathrel{+}= 1$; \textbf{return}
+\ENDIF
+\IF{\texttt{in\_verify}}
+    \STATE Score $(h_{\text{cand}}, h_{\text{prev}}, h_{\text{sh}})$; learn $h_{\text{sh}}(\mathbf{x}, y)$; append to $\mathcal{B}_v$
+    \IF{$|\mathcal{B}_v| = W_v$}
+        \STATE \textbf{Confirm} (reset $\mathcal{D}$, clear $\mathcal{B}_{\text{blk}}$, archive $h_{\text{prev}}$ if $N\!\ge\!N_{\min}$ else discard), \textbf{Rollback} (reset $\mathcal{D}$, $\text{id}_c\!\in\!\mathcal{B}_{\text{blk}}$), or \textbf{Spawn} $h_{\text{sh}}$ (warm-start $\mathcal{D}$ on $\mathcal{E}_{\text{sh}}$, $\text{id}_c\!\in\!\mathcal{B}_{\text{blk}}$); return frozen models uncorrupted; $\texttt{in\_verify} \leftarrow \text{False}$
+    \ENDIF
+\ELSIF{\texttt{in\_probe}}
+    \STATE Score pool \& $h_{\text{sh}}$; learn $h_{\text{sh}}$; at $W_p$ finalize via gene + McNemar gate
+\ELSE
+    \STATE Update $(h_{\text{act}}, G_{\text{act}})$; if provenance matches active, feed $e_{\text{emit}} = \mathbb{I}(\hat{y} \neq y)$ to $\mathcal{D}$
+\ENDIF
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Time and Bounded Algorithm Memory Analysis}
+Per normal sample, \texttt{SGP} costs $O(T_{\text{tree}} + F)$ where $T_{\text{tree}}$ is Hoeffding-tree update time; strided EWMA monitoring ($S = 5$) adds $O(F + K_{\max} F / S)$ amortized under delay; probe retrieval costs $O(K_{\max} C F)$ per alarm. Separating algorithm state from streaming evaluation logs ($M_{\text{evaluation}}$), algorithm memory is:
+\begin{equation}
+    M_{\text{algorithm}} = M_{\text{pool}} + M_{\text{gene}} + M_{\text{probe/verify}} + M_{\text{pending}} + M_{\text{meta}},
+    \label{eq:mem}
+\end{equation}
+bounding tree count to $\le K_{\max} + 2$ (each capped by River's \texttt{max\_size}, default $100$\,MiB; configurable down to $1.0$\,MiB for $T \to \infty$), transient buffers $\le 80$, pending queue $\le d_{\max}$, per-concept $(\mu_d, \sigma_d)$ freed on LRU eviction, $|\mathcal{B}_{\text{blk}}| \le K_{\max}$, and bounded alarm ring buffer (\texttt{max\_alarm\_history}).
+
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.90\textwidth]{fig5_delay_robustness}
+    \includegraphics[width=0.82\textwidth]{fig5_delay_robustness}
     \caption{Five-seed fixed-delay evaluation over live Apache Kafka (mean $\pm$ std): (a) \texttt{RBF\_Reocc} recurring post-drift accuracy across $d \in \{0, 50, 200, 500\}$ against Oracle, RCD (2013), and ECPF (2019); (b) adversarial trap recovery on \texttt{RBF\_Trap} (Full Flip) and \texttt{RBF\_Trap\_Partial} (2/4 classes swapped); (c) boundary controls (\texttt{Sine}, \texttt{RBF\_Virt}, \texttt{Agrawal}) and evicted-specialist control (\texttt{RBF\_Evict}, $K_{\max}=2$, \texttt{SGP-K2}) at $d = 200$.}
     \label{fig:delay}
 \end{figure*}
@@ -231,11 +231,6 @@ Experiments run on single-node Docker Apache Kafka (KRaft, $1$ partition, \textt
 \end{itemize}
 
 Baselines: DDM, ADWIN ($\delta=0.002$), Page-Hinkley (Fig.~\ref{fig:pareto_sens}(a); omitted from delayed tables due to weak $M_1$); cooldown controls \texttt{DDM+CD80}, \texttt{ADWIN+CD80} ($80$-sample suppression); \textbf{RCD}~\cite{goncalves2013rcd} ($300$-sample buffers, KS tests accepting at median $p \ge 0.05$ and $\ge 70\%$ features passing, $K_{\max}=5$); \textbf{ECPF}~\cite{anderson2019ecpf} (shadow + copy-on-reuse, $K_{\max}=5, W_p=80$); \texttt{ErrorPool}, \texttt{CentroidPool}, \textbf{Oracle}, and \texttt{ARF-10}. Under delay, RCD and ECPF share the identical $e_{\text{emit}}$ queue (without proactive stale-label isolation since they never switch proactively). \texttt{SGP} uses fixed defaults ($K_{\max}=5, W_p=W_v=80, \theta_g=0.15, \tau_{\text{safe}}=0.95, N_{\min}=300$). Paired $t$-tests ($N=5$) are exploratory without multiplicity adjustment (Wilcoxon $p=0.0625$, minimum at $N=5$); deltas use unrounded means.
-
-\section{Experimental Results and Discussion}
-
-\subsection{RQ1: Reactivation Under Fixed Delay vs.\ RCD and ECPF}
-Table~\ref{tab:reactivation} and Fig.~\ref{fig:delay}(a) report five-seed \texttt{RBF\_Reocc} results ($15$ recurring transitions). At $d = 200$, \texttt{SGP} achieves \textbf{100\% total recall ($15/15$)} and \textbf{1.000 precision}, comprising \textbf{80\% pre-label proactive recall ($12/15$)} ($0$ false proactive switches, $123.0 \pm 18.5$ samples lead time) plus $3/15$ supervised reuses. This lifts delay-window accuracy to $0.550 \pm 0.093$ (\texttt{SGP-ADWIN} $0.556 \pm 0.062$), outperforming DDM ($0.238$, $+31.2$ pts, $p = 0.0024$), RCD ($0.234$, $+31.5$ pts, $p = 0.0018$), ECPF ($0.241$, $+30.8$ pts, $p = 0.0025$), and \texttt{SGP-NoProact} ($0.249$). Candidly, \texttt{SGP-NoVerify} attains $3.0$ points higher clean delay-window accuracy ($0.580$) because verified \texttt{SGP} misses $1/15$ proactive triggers ($12/15$ vs.\ $13/15$) and falls back to supervised reuse on that transition, while \texttt{SGP-NoProact} matches \texttt{ErrorPool} ($0.807 / 0.447 / 0.249$), confirming that proactive switching drives the delayed gain. At $d = 500$, \texttt{SGP} reaches \textbf{87\% proactive recall ($13/15$)} ($417.8 \pm 12.3$ lead time), lifting delay-window accuracy to \textbf{0.721 $\pm$ 0.063} ($+48.7$ over DDM, $+48.0$ over RCD, $+47.4$ over ECPF; all $p \approx 0.0003$) and overall Acc to $0.786 \pm 0.007$ (Oracle $0.801$), whereas \texttt{SGP-ADWIN} drops to $0.663 \pm 0.140$ ($10/15$ ProTP, $1$ FP) due to ADWIN sub-concept fragmentation under long delay.
 
 \begin{table*}[!t]
 \centering
@@ -293,9 +288,14 @@ $^*$No ground-truth drift timestamps. Omitted $d=0$: ECPF \texttt{Ins\_Abr} ($M_
 \end{minipage}
 \end{table*}
 
+\section{Experimental Results and Discussion}
+
+\subsection{RQ1: Reactivation Under Fixed Delay vs.\ RCD and ECPF}
+Table~\ref{tab:reactivation} and Fig.~\ref{fig:delay}(a) report five-seed \texttt{RBF\_Reocc} results ($15$ recurring transitions). At $d = 200$, \texttt{SGP} achieves \textbf{100\% total recall ($15/15$)} and \textbf{1.000 precision}, comprising \textbf{80\% pre-label proactive recall ($12/15$)} ($0$ false proactive switches, $123.0 \pm 18.5$ samples lead time) plus $3/15$ supervised reuses. This lifts delay-window accuracy to $0.550 \pm 0.093$ (\texttt{SGP-ADWIN} $0.556 \pm 0.062$), outperforming DDM ($0.238$, $+31.2$ pts, $p = 0.0024$), RCD ($0.234$, $+31.5$ pts, $p = 0.0018$), ECPF ($0.241$, $+30.8$ pts, $p = 0.0025$), and \texttt{SGP-NoProact} ($0.249$). Candidly, \texttt{SGP-NoVerify} attains $3.0$ points higher clean delay-window accuracy ($0.580$) because verified \texttt{SGP} misses $1/15$ proactive triggers ($12/15$ vs.\ $13/15$) and falls back to supervised reuse on that transition, while \texttt{SGP-NoProact} matches \texttt{ErrorPool} ($0.807 / 0.447 / 0.249$), confirming that proactive switching drives the delayed gain. At $d = 500$, \texttt{SGP} reaches \textbf{87\% proactive recall ($13/15$)} ($417.8 \pm 12.3$ lead time), lifting delay-window accuracy to \textbf{0.721 $\pm$ 0.063} ($+48.7$ over DDM, $+48.0$ over RCD, $+47.4$ over ECPF; all $p \approx 0.0003$) and overall Acc to $0.786 \pm 0.007$ (Oracle $0.801$), whereas \texttt{SGP-ADWIN} drops to $0.663 \pm 0.140$ ($10/15$ ProTP, $1$ FP) due to ADWIN sub-concept fragmentation under long delay.
+
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.90\textwidth]{fig6_real_world}
+    \includegraphics[width=0.82\textwidth]{fig6_real_world}
     \caption{Real-world validation across all eight methods on \texttt{INSECTS} and \texttt{Elec2*} (no ground-truth drift timestamps): (a) \texttt{Ins\_Reocc} ($d=200$) recurring recovery at $t=53{,}364$ (\texttt{Rec500}/\texttt{Rec1000}); (b) overall accuracy across \texttt{INSECTS} ($d=0, 200$); (c) alarm stability at $d=0$ including both cooldown controls (\texttt{DDM+CD80}, \texttt{ADWIN+CD80}), RCD, and ECPF.}
     \label{fig:real_world}
 \end{figure*}
@@ -308,6 +308,13 @@ Table~\ref{tab:reactivation} and Fig.~\ref{fig:delay}(b) evaluate three adversar
     \item \textbf{Evicted specialist (\texttt{RBF\_Trap\_Evicted}, $K_{\max}=2$):} When evicted $C_0$ recurs at $12\text{k}$, \texttt{SGP-K2} raises \textbf{0.0 false proactive switches} ($d \in \{200, 500\}$), matching DDM identically on $[12\text{k}, 13\text{k})$ ($0.684$ vs.\ $0.684$ at $d=200$; $0.508$ vs.\ $0.508$ at $d=500$).
 \end{itemize}
 
+\begin{figure*}[!t]
+    \centering
+    \includegraphics[width=0.80\textwidth]{fig7_level2_analysis}
+    \caption{Deployment cost and sensitivity: (a) post-drift accuracy vs.\ compute latency on \texttt{Sine\_Reocc} against reset baselines and \texttt{ARF-10}; (b)--(c) $M_1$ sensitivity to $\theta_g$ and $W_p$ on \texttt{Sine\_Reocc} (left axis) and \texttt{Ins\_Reocc\_Bal} (right axis).}
+    \label{fig:pareto_sens}
+\end{figure*}
+
 \subsection{RQ3: Boundary Controls and Mechanism Ablations}
 Fig.~\ref{fig:delay}(c) confirms boundary controls at $d = 200$: on pure real drift (\texttt{Sine\_Reocc}), \texttt{SGP} triggers \textbf{0.0 false proactive switches} with $1.000$ precision and $0.884$ Acc (\texttt{SGP-ADWIN} $0.889$, RecPost $0.512/0.533$ vs.\ DDM $0.467$, ECPF $0.383$), while RCD ($0.645$) and \texttt{CentroidPool} ($0.602$) collapse. On pure virtual drift (\texttt{RBF\_Virtual}), \texttt{SGP} ($0.786$) matches DDM ($0.782$, beating ADWIN $0.710$); on non-recurring \texttt{Agrawal\_NonRec}, \texttt{SGP} incurs \textbf{0.0 false reuses} ($0.797$ at $d=0$; $0.765$ vs.\ DDM $0.769$ at $d=200$, vs.\ \texttt{CentroidPool} $0.688$). On $d = 0$ \texttt{Agrawal\_Abr}, \texttt{SEA\_Abr}, and \texttt{SEA\_Grad}, \texttt{SGP} matches DDM's $M_1$ ($0.468, 0.594, 0.525$; $\text{FAR} = 0.000$).
 
@@ -317,13 +324,6 @@ Five mechanism ablations isolate each component: (1) \textbf{Stale-label isolati
 Table~\ref{tab:nonrec_real} and Fig.~\ref{fig:real_world} evaluate $202{,}296$ real samples without tuning. At $d = 200$ on \texttt{Ins\_Reocc\_Bal}, verified \texttt{SGP} lifts recurring recovery at $t=53{,}364$ to \textbf{Rec500 = 0.310} ($2.0\times$ DDM $0.156$, $1.9\times$ ECPF $0.160$, $3.2\times$ RCD $0.098$) and \textbf{Rec1000 = 0.408} ($+10.1$ over DDM, $+7.5$ over ECPF, $+15.3$ over RCD), lifts overall Acc over DDM ($0.622$ vs.\ $0.610$) and RCD ($0.593$), while \texttt{SGP-ADWIN} reaches top overall Acc (\textbf{0.647}) and Post-Acc (\textbf{0.305}). Candidly, \texttt{SGP} still trails DDM in $M_1$ ($0.047$ vs.\ $0.054$) and FA ($30$ vs.\ $25$) at $d = 200$; meanwhile, \texttt{DDM+CD80} jumps FA from $25 \rightarrow 40$ ($+60\%$) because suppressing $80$ updates under $200$-sample lag misaligns DDM's $p_{\min}$ baseline, and supervised-only pools (\texttt{SGP-NoProact}, RCD, ECPF) hit $39$--$43$ FA under in-flight shifted labels (proactive verification with stale-label isolation cuts \texttt{SGP-NoProact}'s $43 \rightarrow 30$).
 
 At $d = 0$, the \textbf{cooldown controls} show that a blind $80$-sample window does \emph{not} explain \texttt{SGP}'s stability on \texttt{Ins\_Reocc\_Bal} ($31 \rightarrow 29$ vs.\ \texttt{SGP} \textbf{18}), \texttt{Ins\_Grad\_Bal} ($13 \rightarrow 16$, missed drift $M_1=0.000$ vs.\ \texttt{SGP} $9$, $M_1=0.099$), or \texttt{Elec2} ($160 \rightarrow 152$ vs.\ \texttt{SGP} $75$, $-50.7\%$ below \texttt{DDM+CD80}). Candidly, on abrupt \texttt{Ins\_Abr\_Bal} ($d = 0$), \texttt{ADWIN+CD80} beats \texttt{SGP-ADWIN} ($M_1$ $0.203$ vs.\ $0.103$, FA $11$ vs.\ $14$, Acc $0.647$ vs.\ $0.633$); RCD and ECPF also attain higher $d=0$ $M_1$ than \texttt{SGP} on \texttt{Ins\_Abr\_Bal} ($0.364$) and \texttt{Ins\_Grad\_Bal} ($0.133$), \texttt{SGP-ADWIN} misses the single gradual drift on \texttt{Ins\_Grad\_Bal} ($M_1=0.000$), and \texttt{SGP} trails DDM slightly in $d=0$ Acc ($0.632$ vs.\ $0.645$ on \texttt{Ins\_Reocc\_Bal}, lowest \texttt{Rec1k} $0.548$; $0.617$ vs.\ $0.623$ on \texttt{Ins\_Abr\_Bal}; $0.837$ vs.\ $0.845$ on \texttt{Elec2}).
-
-\begin{figure*}[!t]
-    \centering
-    \includegraphics[width=0.88\textwidth]{fig7_level2_analysis}
-    \caption{Deployment cost and sensitivity: (a) post-drift accuracy vs.\ compute latency on \texttt{Sine\_Reocc} against reset baselines and \texttt{ARF-10}; (b)--(c) $M_1$ sensitivity to $\theta_g$ and $W_p$ on \texttt{Sine\_Reocc} (left axis) and \texttt{Ins\_Reocc\_Bal} (right axis).}
-    \label{fig:pareto_sens}
-\end{figure*}
 
 \subsection{RQ5: Memory Trade-Offs, Live Kafka Telemetry, and Sensitivity}
 Clean \texttt{tracemalloc} profiling of $M_{\text{algorithm}}$ exposes a clear memory/compute trade-off across pool designs: \texttt{SGP} uses \textbf{5.9$\times$--12.6$\times$ less RAM than RCD's raw sample buffers} ($18.5$ vs.\ $214.0$\,KB on \texttt{Sine\_Reocc}; $87.1$ vs.\ $1{,}096.2$\,KB on \texttt{RBF\_Reocc} $d=200$; $266.7$ vs.\ $1{,}575.6$\,KB on \texttt{Ins\_Reocc\_Bal} $d=200$), yet uses \textbf{4.8$\times$--5.0$\times$ more RAM and 3.1$\times$--4.9$\times$ higher latency than ECPF} on $33$-feature, $6$-class \texttt{Ins\_Reocc\_Bal} ($236.6 / 266.7$\,KB, $17.8 / 31.1\;\mu$s/s vs.\ ECPF $49.5 / 53.7$\,KB, $5.7 / 6.4\;\mu$s/s). Profiling reveals $\approx 205$\,KB of \texttt{SGP}'s footprint is Python object/dict overhead across $K_{\max} C F$ class-feature \texttt{RunningStat} instances, which buys pre-label reactivation capability that ECPF lacks. Across $10\text{k} \rightarrow 1\text{M}$ samples ($8$ features, $d=200$, $200$ drifts, $192$ evictions, \texttt{max\_alarm\_history=256}), live $M_{\text{algorithm}}$ stays flat at $50\text{k}, 200\text{k}, 500\text{k}, 800\text{k}, 1\text{M}$: \textbf{977.4 $\rightarrow$ 843.5 $\rightarrow$ 952.1 $\rightarrow$ 1{,}077.5 $\rightarrow$ 1{,}062.2\,KB} (peak $1.44$\,MB; deeper trees across $200$ regimes plus $256$-slot alarm history), with $|\mathcal{P}| \le 5$, $|\mathcal{B}_{\text{blk}}| \le 4$, $49{,}320$ stale labels routed, $8{,}606$ dropped, and $0$ misrouted.
