@@ -81,7 +81,7 @@ We test one thesis: \emph{without historical sample replay across drift boundari
 
 \begin{figure}[!t]
     \centering
-    \includegraphics[width=0.70\columnwidth]{fig0_pipeline}
+    \includegraphics[width=0.92\columnwidth]{fig0_pipeline}
     \caption{Closed-loop Kafka--River and \texttt{SGP} workflow ($d \le d_{\max}$), separating unlabeled $P(X)$ monitoring at arrival from delayed-label isolation ($y_{t-d}$) and $e_{\text{emit}}$ updates.}
     \label{fig:pipeline}
 \end{figure}
@@ -216,7 +216,7 @@ $^\dagger$Confirmed precision/false confirms (\emph{Reject \& Spawn}: $5/5$ Full
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.61\textwidth]{fig5_delay_robustness}
+    \includegraphics[width=0.90\textwidth]{fig5_delay_robustness}
     \caption{Five-seed fixed-delay evaluation over live Apache Kafka (mean $\pm$ std): (a) \texttt{RBF\_Reocc} recurring post-drift accuracy across $d \in \{0, 50, 200, 500\}$ against Oracle, RCD (2013), and ECPF (2019); (b) adversarial trap recovery on \texttt{RBF\_Trap} (Full Flip) and \texttt{RBF\_Trap\_Partial} (2/4 classes swapped); (c) boundary controls (\texttt{Sine}, \texttt{RBF\_Virt}, \texttt{Agrawal}) and evicted-specialist control (\texttt{RBF\_Evict}, $K_{\max}=2$, \texttt{SGP-K2}) at $d = 200$.}
     \label{fig:delay}
 \end{figure*}
@@ -295,7 +295,7 @@ $^*$No ground-truth drift timestamps. Omitted $d=0$: ECPF \texttt{Ins\_Abr} ($M_
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.61\textwidth]{fig6_real_world}
+    \includegraphics[width=0.90\textwidth]{fig6_real_world}
     \caption{Real-world validation across all eight methods on \texttt{INSECTS} and \texttt{Elec2*} (no ground-truth drift timestamps): (a) \texttt{Ins\_Reocc} ($d=200$) recurring recovery at $t=53{,}364$ (\texttt{Rec500}/\texttt{Rec1000}); (b) overall accuracy across \texttt{INSECTS} ($d=0, 200$); (c) alarm stability at $d=0$ including both cooldown controls (\texttt{DDM+CD80}, \texttt{ADWIN+CD80}), RCD, and ECPF.}
     \label{fig:real_world}
 \end{figure*}
@@ -320,7 +320,7 @@ At $d = 0$, the \textbf{cooldown controls} show that a blind $80$-sample window 
 
 \begin{figure*}[!t]
     \centering
-    \includegraphics[width=0.56\textwidth]{fig7_level2_analysis}
+    \includegraphics[width=0.88\textwidth]{fig7_level2_analysis}
     \caption{Deployment cost and sensitivity: (a) post-drift accuracy vs.\ compute latency on \texttt{Sine\_Reocc} against reset baselines and \texttt{ARF-10}; (b)--(c) $M_1$ sensitivity to $\theta_g$ and $W_p$ on \texttt{Sine\_Reocc} (left axis) and \texttt{Ins\_Reocc\_Bal} (right axis).}
     \label{fig:pareto_sens}
 \end{figure*}

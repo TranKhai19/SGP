@@ -71,56 +71,56 @@ def disp(name: str) -> str:
 
 
 def plot_pipeline_diagram(out_dir: Path) -> None:
-    """Draw the crisp 4-step closed-loop Kafka-River and SGP workflow diagram (print-legible)."""
-    fig, ax = plt.subplots(figsize=(7.2, 4.7))
-    ax.set_xlim(-0.55, 11.25)
-    ax.set_ylim(0.0, 7.6)
+    """Draw compact print-legible 4-step closed-loop Kafka-River and SGP workflow diagram."""
+    fig, ax = plt.subplots(figsize=(6.4, 3.25))
+    ax.set_xlim(-1.35, 11.95)
+    ax.set_ylim(0.15, 7.45)
     ax.axis("off")
 
     cx = 5.3
     ring = patches.Circle(
-        (cx, 3.85),
-        radius=2.30,
+        (cx, 3.80),
+        radius=2.15,
         fill=False,
         edgecolor="#BCC6D4",
         linestyle=(0, (1.5, 3.0)),
-        linewidth=1.6,
+        linewidth=1.5,
         zorder=1,
     )
     ax.add_patch(ring)
 
-    ax.text(cx, 4.12, "Closed-Loop", ha="center", va="center", fontsize=11.0, fontweight="bold", color="#2B3A4A")
-    ax.text(cx, 3.48, "Prequential\nStream", ha="center", va="center", fontsize=10.2, style="italic", color="#4A5A6A")
+    ax.text(cx, 4.18, "Closed-Loop", ha="center", va="center", fontsize=9.8, fontweight="bold", color="#2B3A4A")
+    ax.text(cx, 3.42, "Prequential\nStream", ha="center", va="center", fontsize=9.0, style="italic", color="#4A5A6A")
 
     def draw_box(x: float, y: float, w: float, h: float, title: str, subtitle: str, fc: str, ec: str, tc: str, sc: str) -> None:
         box = patches.FancyBboxPatch(
             (x, y),
             w,
             h,
-            boxstyle="round,pad=0.12,rounding_size=0.22",
+            boxstyle="round,pad=0.10,rounding_size=0.22",
             facecolor=fc,
             edgecolor=ec,
-            linewidth=2.0,
+            linewidth=1.8,
             zorder=3,
         )
         ax.add_patch(box)
-        ax.text(x + w / 2, y + h * 0.68, title, ha="center", va="center", fontsize=11.0, fontweight="bold", color=tc, zorder=4)
-        ax.text(x + w / 2, y + h * 0.27, subtitle, ha="center", va="center", fontsize=10.4, color=sc, zorder=4)
+        ax.text(x + w / 2, y + h * 0.70, title, ha="center", va="center", fontsize=10.0, fontweight="bold", color=tc, zorder=4)
+        ax.text(x + w / 2, y + h * 0.27, subtitle, ha="center", va="center", fontsize=8.9, color=sc, zorder=4)
 
-    draw_box(2.45, 5.82, 5.70, 1.38, "1. Kafka Ingestion", r"Streams + bounded queue ($d \leq d_{\max}$)", "#F0F4F8", "#1B365D", "#102030", "#2B3A4A")
-    draw_box(6.95, 2.90, 3.65, 1.80, "2. Predict & Monitor", "Hoeffding Tree\n" + r"Detector + $\mathcal{O}(F)$ Genes", "#F7F8FA", "#2B3A4A", "#102030", "#2B3A4A")
-    draw_box(1.90, 0.28, 6.80, 1.38, "3. SGP Tentative Reactivation", r"Switch $\rightarrow$ Verify / Rollback + LRU", "#FDF2F3", "#9B1B30", "#7A0F22", "#5C1B24")
-    draw_box(0.00, 2.90, 3.65, 1.80, "4. Isolate & Update", r"Delayed $y_{t-d}$ Routing" + "\n" + r"$e_{\mathrm{emit}}$, Prec/Rec, RAM", "#F1F8F3", "#246A39", "#154724", "#1E522E")
+    draw_box(2.05, 5.75, 6.50, 1.50, "1. Kafka Ingestion", r"Streams + bounded queue ($d \leq d_{\max}$)", "#F0F4F8", "#1B365D", "#102030", "#2B3A4A")
+    draw_box(7.35, 2.82, 4.35, 1.92, "2. Predict & Monitor", "Hoeffding Tree\n" + r"Detector + $\mathcal{O}(F)$ Genes", "#F7F8FA", "#2B3A4A", "#102030", "#2B3A4A")
+    draw_box(1.55, 0.30, 7.50, 1.50, "3. SGP Tentative Reactivation", r"Switch $\rightarrow$ Verify / Rollback + LRU", "#FDF2F3", "#9B1B30", "#7A0F22", "#5C1B24")
+    draw_box(-1.10, 2.82, 4.35, 1.92, "4. Isolate & Update", r"Delayed $y_{t-d}$ Routing" + "\n" + r"$e_{\mathrm{emit}}$, Prec/Rec, RAM", "#F1F8F3", "#246A39", "#154724", "#1E522E")
 
-    arrow_kw = dict(arrowstyle="-|>,head_length=0.60,head_width=0.35", lw=2.1, zorder=2)
-    ax.annotate("", xy=(8.95, 4.88), xytext=(8.28, 6.38), arrowprops=dict(connectionstyle="arc3,rad=-0.20", color="#1B365D", **arrow_kw))
-    ax.text(9.95, 5.88, r"unlabeled $x_t$", ha="center", va="center", fontsize=10.4, color="#1B365D")
-    ax.annotate("", xy=(8.85, 1.15), xytext=(8.95, 2.72), arrowprops=dict(connectionstyle="arc3,rad=-0.16", color="#9B1B30", **arrow_kw))
-    ax.text(10.08, 1.92, r"$P(X)$ shift /" + "\ndrift alarm", ha="center", va="center", fontsize=10.2, style="italic", color="#7A0F22")
-    ax.annotate("", xy=(1.65, 2.72), xytext=(1.75, 1.15), arrowprops=dict(connectionstyle="arc3,rad=-0.16", color="#246A39", **arrow_kw))
-    ax.text(0.45, 1.92, "active model\n" + r"$+ y_{t-d}$", ha="center", va="center", fontsize=10.2, style="italic", color="#154724")
-    ax.annotate("", xy=(2.32, 6.38), xytext=(1.65, 4.88), arrowprops=dict(connectionstyle="arc3,rad=-0.20", color="#1B365D", **arrow_kw))
-    ax.text(0.75, 5.88, "next step\n" + r"$t + 1$", ha="center", va="center", fontsize=10.4, style="italic", color="#102030")
+    arrow_kw = dict(arrowstyle="-|>,head_length=0.55,head_width=0.32", lw=1.9, zorder=2)
+    ax.annotate("", xy=(9.65, 4.92), xytext=(8.72, 6.38), arrowprops=dict(connectionstyle="arc3,rad=-0.20", color="#1B365D", **arrow_kw))
+    ax.text(10.65, 5.95, r"unlabeled $x_t$", ha="center", va="center", fontsize=9.2, color="#1B365D")
+    ax.annotate("", xy=(9.22, 1.15), xytext=(9.65, 2.66), arrowprops=dict(connectionstyle="arc3,rad=-0.16", color="#9B1B30", **arrow_kw))
+    ax.text(10.82, 1.88, r"$P(X)$ shift /" + "\ndrift alarm", ha="center", va="center", fontsize=9.0, style="italic", color="#7A0F22")
+    ax.annotate("", xy=(0.95, 2.66), xytext=(1.38, 1.15), arrowprops=dict(connectionstyle="arc3,rad=-0.16", color="#246A39", **arrow_kw))
+    ax.text(-0.22, 1.88, "active model\n" + r"$+ y_{t-d}$", ha="center", va="center", fontsize=9.0, style="italic", color="#154724")
+    ax.annotate("", xy=(1.88, 6.38), xytext=(0.95, 4.92), arrowprops=dict(connectionstyle="arc3,rad=-0.20", color="#1B365D", **arrow_kw))
+    ax.text(-0.05, 5.95, "next step\n" + r"$t + 1$", ha="center", va="center", fontsize=9.2, style="italic", color="#102030")
 
     out_base = out_dir / "fig0_pipeline"
     fig.savefig(f"{out_base}.png", dpi=300, bbox_inches="tight", facecolor="white")
@@ -638,12 +638,12 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
     if d1_path.exists() and adv_path.exists():
         df_rbf = pd.read_csv(d1_path)
         df_adv = pd.read_csv(adv_path)
-        fig, axes = plt.subplots(1, 3, figsize=(10.6, 3.15))
+        fig, axes = plt.subplots(1, 3, figsize=(9.6, 2.15))
         for ax in axes:
             _style_open_axes(ax)
+            ax.tick_params(labelsize=8.6)
 
         # Panel (a): RBF_Reocc Recurring Post-Drift Acc vs Delay d in {0, 50, 200, 500}
-        # Evenly spaced categorical x-axis so 0 and 50 never overlap, with +-std error bars!
         delay_order = [0, 50, 200, 500]
         xd = np.arange(len(delay_order))
         rbf_methods = [
@@ -675,27 +675,27 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
                 color=col,
                 alpha=0.95,
             )
-        axes[0].set_title(r"(a) RBF_Reocc: Recurring Recovery", fontsize=9.8)
-        axes[0].set_xlabel("Label Delay $d$ (samples)", fontsize=9.2)
-        axes[0].set_ylabel("Recurring Post-Drift Acc", fontsize=9.2)
+        axes[0].set_title(r"(a) RBF_Reocc: Recurring Recovery", fontsize=10.2)
+        axes[0].set_xlabel("Label Delay $d$ (samples)", fontsize=9.4)
+        axes[0].set_ylabel("Rec. Post-Drift Acc", fontsize=9.4)
         axes[0].set_xticks(xd)
-        axes[0].set_xticklabels([str(d) for d in delay_order])
+        axes[0].set_xticklabels([str(d) for d in delay_order], fontsize=8.8)
         axes[0].set_ylim(0.14, 0.96)
-        axes[0].legend(loc="lower left", frameon=True, facecolor="white", framealpha=0.90, edgecolor="none", fontsize=6.8, handlelength=1.4, labelspacing=0.20)
+        axes[0].legend(loc="lower left", frameon=True, facecolor="white", framealpha=0.92, edgecolor="none", fontsize=7.2, ncol=2, handlelength=1.2, columnspacing=0.55, labelspacing=0.18)
 
         # Panel (b): Adversarial Traps (RBF_Trap Full, RBF_Trap_Partial at d=200 & d=500) with +-std
         trap_groups = [
-            ("Full Flip\n(d=200)", "RBF_Trap", 200, "trap_1000_acc"),
-            ("Partial Flip\n(d=200)", "RBF_Trap_Partial", 200, "trap_1000_acc"),
-            ("Full Flip\n(d=500)", "RBF_Trap", 500, "trap_1000_acc"),
-            ("Partial Flip\n(d=500)", "RBF_Trap_Partial", 500, "trap_1000_acc"),
+            ("Full\n(d=200)", "RBF_Trap", 200, "trap_1000_acc"),
+            ("Partial\n(d=200)", "RBF_Trap_Partial", 200, "trap_1000_acc"),
+            ("Full\n(d=500)", "RBF_Trap", 500, "trap_1000_acc"),
+            ("Partial\n(d=500)", "RBF_Trap_Partial", 500, "trap_1000_acc"),
         ]
         trap_bars = [
             ("DDM", "DDM", "#DD8452"),
-            ("RCD", "RCD (2013)", "#6A4C93"),
-            ("ECPF", "ECPF (2019)", "#55A868"),
-            ("SGP-NoVerify", "SGP-NoVerify", "#999999"),
-            ("SGP", "SGP (Verified)", "#C44E52"),
+            ("RCD", "RCD", "#6A4C93"),
+            ("ECPF", "ECPF", "#55A868"),
+            ("SGP-NoVerify", "NoVerify", "#999999"),
+            ("SGP", "SGP", "#C44E52"),
         ]
         xb = np.arange(len(trap_groups))
         wb = 0.16
@@ -719,18 +719,18 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
                 lw=0.4,
             )
         axes[1].set_xticks(xb)
-        axes[1].set_xticklabels([g[0] for g in trap_groups], fontsize=8.0)
-        axes[1].set_ylabel("Trap-Window Acc [9k, 10k)", fontsize=9.2)
-        axes[1].set_ylim(0.0, 0.96)
-        axes[1].set_title("(b) Adversarial Traps: Reset-Blindness Escape", fontsize=9.8)
-        axes[1].legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.92, edgecolor="none", fontsize=6.5, ncol=2, columnspacing=0.6, handlelength=1.2, labelspacing=0.20)
+        axes[1].set_xticklabels([g[0] for g in trap_groups], fontsize=8.4)
+        axes[1].set_ylabel("Trap Acc [9k, 10k)", fontsize=9.4)
+        axes[1].set_ylim(0.0, 0.98)
+        axes[1].set_title("(b) Adversarial Traps Escape", fontsize=10.2)
+        axes[1].legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.92, edgecolor="none", fontsize=7.2, ncol=3, columnspacing=0.55, handlelength=1.1, labelspacing=0.18)
 
-        # Panel (c): Boundary & Eviction Controls at d=200 (now includes CentroidPool & RCD on Sine!)
+        # Panel (c): Boundary & Eviction Controls at d=200
         ctrl_ds = [
-            ("Sine_Reocc", "Sine\n(Pure Real)", "SGP"),
+            ("Sine_Reocc", "Sine\n(Real)", "SGP"),
             ("RBF_Virtual", "RBF_Virt\n(Virtual)", "SGP"),
             ("Agrawal_NonRec", "Agrawal\n(NonRec)", "SGP"),
-            ("RBF_Trap_Evicted", "RBF_Evict\n(K=2, SGP-K2)", "SGP-K2"),
+            ("RBF_Trap_Evicted", "RBF_Evict\n(SGP-K2)", "SGP-K2"),
         ]
         xc = np.arange(len(ctrl_ds))
         wc = 0.24
@@ -741,21 +741,20 @@ def plot_ablation_and_delay(results_dir: Path, out_dir: Path) -> None:
             sub_cp = df_adv[(df_adv["dataset"] == dkey) & (df_adv["delay"] == 200) & (df_adv["method"] == "CentroidPool")]["accuracy"]
             cp_vals.append(float(sub_cp.mean()) if not sub_cp.empty else float("nan"))
         axes[2].bar(xc - wc, ddm_vals, width=wc, label="DDM", color="#DD8452", edgecolor="white", lw=0.4)
-        axes[2].bar(xc, sgp_vals, width=wc, label="SGP / SGP-K2", color="#C44E52", edgecolor="white", lw=0.4)
+        axes[2].bar(xc, sgp_vals, width=wc, label="SGP / K2", color="#C44E52", edgecolor="white", lw=0.4)
         cp_x = [xi + wc for xi, v in zip(xc, cp_vals) if not math.isnan(v)]
         cp_y = [v for v in cp_vals if not math.isnan(v)]
-        axes[2].bar(cp_x, cp_y, width=wc, label="CentroidPool", color="#8C564B", edgecolor="white", lw=0.4)
-        # Annotate RCD collapse on Sine_Reocc right next to CentroidPool
+        axes[2].bar(cp_x, cp_y, width=wc, label="Centroid", color="#8C564B", edgecolor="white", lw=0.4)
         rcd_sine = float(df_adv[(df_adv["dataset"] == "Sine_Reocc") & (df_adv["delay"] == 200) & (df_adv["method"] == "RCD")]["accuracy"].mean())
-        axes[2].scatter([0 + wc], [rcd_sine], color="#6A4C93", marker="P", s=42, zorder=6, label="RCD (Sine)")
+        axes[2].scatter([0 + wc], [rcd_sine], color="#6A4C93", marker="P", s=44, zorder=6, label="RCD (Sine)")
         axes[2].set_xticks(xc)
-        axes[2].set_xticklabels([lbl for _, lbl, _ in ctrl_ds], fontsize=7.6)
-        axes[2].set_ylabel("Overall Accuracy (d=200)", fontsize=9.2)
-        axes[2].set_ylim(0.45, 1.08)
-        axes[2].set_title("(c) Boundary & Eviction Controls (d=200)", fontsize=9.8)
-        axes[2].legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.92, edgecolor="none", fontsize=6.5, ncol=2, handlelength=1.1, columnspacing=0.6)
+        axes[2].set_xticklabels([lbl for _, lbl, _ in ctrl_ds], fontsize=8.3)
+        axes[2].set_ylabel("Overall Acc (d=200)", fontsize=9.4)
+        axes[2].set_ylim(0.45, 1.12)
+        axes[2].set_title("(c) Boundary & Eviction (d=200)", fontsize=10.2)
+        axes[2].legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.92, edgecolor="none", fontsize=7.2, ncol=2, handlelength=1.1, columnspacing=0.55)
 
-        fig.tight_layout()
+        fig.tight_layout(pad=0.6, w_pad=1.1)
         out_base = out_dir / "fig5_delay_robustness"
         fig.savefig(f"{out_base}.png")
         fig.savefig(f"{out_base}.pdf")
@@ -788,9 +787,10 @@ def plot_real_world_summary(results_dir: Path, out_dir: Path) -> None:
         "SGP-ADWIN": "#1F4E78",
     }
 
-    fig, axes = plt.subplots(1, 3, figsize=(10.8, 3.15))
+    fig, axes = plt.subplots(1, 3, figsize=(9.6, 2.15))
     for ax in axes:
         _style_open_axes(ax)
+        ax.tick_params(labelsize=8.6)
 
     # Panel (a): Ins_Reocc_Bal (d=200) Recurring Recovery (Rec500 & Rec1k)
     r200 = d2[(d2["dataset"] == "Ins_Reocc_Bal") & (d2["delay"] == 200)]
@@ -802,12 +802,12 @@ def plot_real_world_summary(results_dir: Path, out_dir: Path) -> None:
         vals = [float(row["rec_post_acc"]), float(row["rec_1000_acc"])]
         axes[0].bar(x0 + off0[i], vals, width=w0, label=m, color=pal[m], edgecolor="white", lw=0.35)
     axes[0].set_xticks(x0)
-    axes[0].set_xticklabels(["Rec500\n[53.4k:+500)", "Rec1000\n[53.4k:+1000)"], fontsize=8.3)
-    axes[0].set_ylabel("Recurring Post-Drift Acc")
-    axes[0].set_title(r"(a) Ins_Reocc ($d=200$): Recovery")
+    axes[0].set_xticklabels(["Rec500\n[53.4k:+500)", "Rec1000\n[53.4k:+1000)"], fontsize=8.4)
+    axes[0].set_ylabel("Rec. Post-Drift Acc", fontsize=9.4)
+    axes[0].set_title(r"(a) Ins_Reocc ($d=200$): Recovery", fontsize=10.2)
     axes[0].set_ylim(0.0, 0.48)
 
-    # Panel (b): Overall Accuracy across INSECTS (d=0 & d=200) — honest y-axis starting at 0.45
+    # Panel (b): Overall Accuracy across INSECTS (d=0 & d=200)
     acc_groups = [
         ("Ins_Abr_Bal", 0, "Ins_Abr\n(d=0)"),
         ("Ins_Grad_Bal", 0, "Ins_Grad\n(d=0)"),
@@ -821,12 +821,12 @@ def plot_real_world_summary(results_dir: Path, out_dir: Path) -> None:
         vals = [float(d2[(d2["dataset"] == ds_g) & (d2["delay"] == d_g) & (d2["method"] == m)]["accuracy"].iloc[0]) for ds_g, d_g, _ in acc_groups]
         axes[1].bar(x1 + off1[i], vals, width=w1, color=pal[m], edgecolor="white", lw=0.35)
     axes[1].set_xticks(x1)
-    axes[1].set_xticklabels([g[2] for g in acc_groups], fontsize=8.0)
-    axes[1].set_ylabel("Overall Accuracy")
-    axes[1].set_title("(b) INSECTS Accuracy (d=0 & d=200)")
+    axes[1].set_xticklabels([g[2] for g in acc_groups], fontsize=8.2)
+    axes[1].set_ylabel("Overall Accuracy", fontsize=9.4)
+    axes[1].set_title("(b) INSECTS Accuracy (d=0 & d=200)", fontsize=10.2)
     axes[1].set_ylim(0.45, 0.72)
 
-    # Panel (c): Alarm Stability at d=0 across all 8 methods (explicitly labeled d=0!)
+    # Panel (c): Alarm Stability at d=0 across all 8 methods
     all_ds = ["Ins_Abr_Bal", "Ins_Grad_Bal", "Ins_Reocc_Bal", "Elec2"]
     all_labels = ["Ins_Abr", "Ins_Grad", "Ins_Reocc", "Elec2*"]
     x2 = np.arange(len(all_ds))
@@ -836,9 +836,9 @@ def plot_real_world_summary(results_dir: Path, out_dir: Path) -> None:
         vals = [int(d0[(d0["dataset"] == d) & (d0["method"] == m)]["false_alarms"].iloc[0]) for d in all_ds]
         axes[2].bar(x2 + off2[i], vals, width=w2, color=pal[m], edgecolor="white", lw=0.35)
     axes[2].set_xticks(x2)
-    axes[2].set_xticklabels(all_labels, fontsize=8.2)
-    axes[2].set_ylabel("False / Spurious Alarms")
-    axes[2].set_title(r"(c) Alarm Stability ($d=0$)")
+    axes[2].set_xticklabels(all_labels, fontsize=8.4)
+    axes[2].set_ylabel("False / Spurious Alarms", fontsize=9.4)
+    axes[2].set_title(r"(c) Alarm Stability ($d=0$)", fontsize=10.2)
     axes[2].set_ylim(bottom=0)
 
     handles, labels = axes[0].get_legend_handles_labels()
@@ -846,14 +846,14 @@ def plot_real_world_summary(results_dir: Path, out_dir: Path) -> None:
         handles,
         labels,
         loc="upper center",
-        bbox_to_anchor=(0.5, 1.05),
+        bbox_to_anchor=(0.5, 1.07),
         ncol=len(all_methods),
         frameon=False,
-        fontsize=8.2,
-        columnspacing=0.85,
+        fontsize=8.6,
+        columnspacing=0.80,
         handlelength=1.2,
     )
-    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    fig.tight_layout(rect=[0, 0, 1, 0.92], pad=0.5, w_pad=1.0)
     out_base = out_dir / "fig6_real_world"
     fig.savefig(f"{out_base}.png")
     fig.savefig(f"{out_base}.pdf")
@@ -878,9 +878,10 @@ def plot_level2_analysis(results_dir: Path, out_dir: Path) -> None:
     df_ens = pd.read_csv(ens_path)
     df_sens = pd.read_csv(sens_path)
 
-    fig, axes = plt.subplots(1, 3, figsize=(10.4, 3.05))
+    fig, axes = plt.subplots(1, 3, figsize=(9.6, 2.08))
     for ax in axes:
         _style_open_axes(ax)
+        ax.tick_params(labelsize=8.6)
 
     # --- Panel (a): Post-Drift Accuracy vs Compute Latency Pareto on Sine_Reocc ---
     ax0 = axes[0]
@@ -984,9 +985,9 @@ def plot_level2_analysis(results_dir: Path, out_dir: Path) -> None:
     # Shared legend for panels (b)-(c)
     handles = l1 + l2
     labels = [h.get_label() for h in handles]
-    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.68, 1.05), ncol=2, frameon=False, fontsize=8.8)
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.68, 1.08), ncol=2, frameon=False, fontsize=9.0)
 
-    fig.tight_layout(rect=[0, 0, 1, 0.94])
+    fig.tight_layout(rect=[0, 0, 1, 0.91], pad=0.5, w_pad=1.1)
     out_base = out_dir / "fig7_level2_analysis"
     fig.savefig(f"{out_base}.png")
     fig.savefig(f"{out_base}.pdf")
