@@ -86,6 +86,7 @@ def _consume_single_model_from_kafka(
     bootstrap: str = BOOTSTRAP,
     measure_e2e: bool = False,
     track_memory: bool = False,
+    ready_event: Any = None,
 ) -> dict[str, Any]:
     c = Consumer(
         {
@@ -95,7 +96,12 @@ def _consume_single_model_from_kafka(
             "enable.auto.commit": False,
         }
     )
-    c.subscribe([topic])
+
+    def _on_assign(consumer, partitions):
+        if ready_event is not None:
+            ready_event.set()
+
+    c.subscribe([topic], on_assign=_on_assign)
 
     if model_kind == "ARF-10":
         clf = forest.ARFClassifier(n_models=10, seed=seed)
@@ -230,7 +236,7 @@ def _consume_single_model_from_kafka(
 
 
 def _delayed_produce_worker(
-    delay_sec: float,
+    ready_event: Any,
     topic: str,
     dataset: str,
     seed: int,
@@ -239,7 +245,10 @@ def _delayed_produce_worker(
     flush_every: int,
     bootstrap: str,
 ) -> None:
-    time.sleep(delay_sec)
+    # Wait until consumer finishes partition assignment so E2E latency reflects steady-state
+    # broker + inference latency rather than one-time consumer-group rebalance (~500 ms).
+    ready_event.wait(timeout=10.0)
+    time.sleep(0.05)
     _produce_stream_to_kafka(topic, dataset, seed, samples, run_id, flush_every, bootstrap)
 
 
@@ -257,14 +266,22 @@ def run_single_kafka_eval(
     run_id = f"{dataset}_s{seed}_{model_kind}_{uid}"
 
     if concurrent:
-        # True real-time streaming across two OS processes: consumer subscribes first, producer streams concurrently!
+        # True real-time streaming across two OS processes: consumer completes partition assignment
+        # first, then producer streams concurrently over Apache Kafka!
+        ready_ev = mp.Event()
         prod_proc = mp.Process(
             target=_delayed_produce_worker,
-            args=(0.8, topic, dataset, seed, samples, run_id, 200, BOOTSTRAP),
+            args=(ready_ev, topic, dataset, seed, samples, run_id, 200, BOOTSTRAP),
         )
         prod_proc.start()
         res = _consume_single_model_from_kafka(
-            topic, group_id, model_kind, seed, sgp_kwargs=sgp_kwargs, measure_e2e=True
+            topic,
+            group_id,
+            model_kind,
+            seed,
+            sgp_kwargs=sgp_kwargs,
+            measure_e2e=True,
+            ready_event=ready_ev,
         )
         prod_proc.join()
         return res
